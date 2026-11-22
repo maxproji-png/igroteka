@@ -1,9 +1,10 @@
-// «99 ночей» — кооп-клиент (Colyseus). Грузится ТОЛЬКО с флагом ?server=ws://…; без него игра — соло, как раньше.
+// «99 ночей» — кооп-клиент (Colyseus). Грузится только при ?players=2|4 и ?server=ws://localhost…/127.0.0.1 (публичного сервера нет).
+// v0.9: своего лобби нет. Игроков сводит хост (Тапыши): у всех одинаковые ?players и ?room=<id матча>; игра стартует сама, когда комната полна.
 // Сервер авторитарен (тот же sim.js). Клиент шлёт команды; свой питомец — предсказание (SIM.moveP) с мягкой коррекцией,
 // чужие питомцы и враги — интерполяция по буферу снимков (~120 мс назад). Мир (узлы, сундук, постройки, рюкзаки) — сообщением 'world'.
 // v0.8.2: компактный дельта-протокол (js/netproto.js): snap/world несут только изменения; полное состояние — 'start'/'resync'.
-import * as SIM from './sim.js?v=0.8.13';
-import * as NP from './netproto.js?v=0.8.13';
+import * as SIM from './sim.js?v=0.9.0';
+import * as NP from './netproto.js?v=0.9.0';
 const { PETS, STAGES } = SIM;
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,46 +17,30 @@ function loadLib() {
   return new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'vendor/colyseus.js?v=0.16.22'; sc.onload = () => ok(window.Colyseus); sc.onerror = () => no(new Error('colyseus.js не загрузился')); document.head.appendChild(sc); });
 }
 
-export function initCoop(G, url) {
-  const st = { client: null, room: null, lobby: null, active: false, snaps: [], enemies: new Map(), nodeMap: null, cur: null, wait: false, chat: [], muted: new Set(), unread: 0,
-    chatOff: localStorage.getItem(CHAT_OFF) === '1', lastSend: 0, pendMove: null, tags: new Map(), bubbles: [], pings: [], kind: 'friend', err: '' };
+export function initCoop(G, url, players) {
+  const st = { client: null, room: null, lobby: null, active: false, started: false, snaps: [], enemies: new Map(), nodeMap: null, cur: null, wait: false, chat: [], muted: new Set(), unread: 0,
+    chatOff: localStorage.getItem(CHAT_OFF) === '1', lastSend: 0, pendMove: null, tags: new Map(), bubbles: [], pings: [] };
   const Q = new URLSearchParams(location.search);
+  const match = String(Q.get('room') || '').replace(/[^\w-]/g, '').slice(0, 40);   // id матча от хоста; нет — локальная очередь по числу игроков
   const myName = () => (Q.get('name') || localStorage.getItem(NAME_KEY) || PETS[G.pet].name).slice(0, 16);
   const nameOf = id => (G.S && G.S.players[id] && G.S.players[id].name) || (st.lobby && (st.lobby.players.find(p => p.id === id) || {}).name) || 'Игрок';
   const colorOf = id => (G.S && G.S.players[id] && G.S.players[id].color) || SIM.SLOT_COLORS[Math.max(0, st.lobby ? st.lobby.players.findIndex(p => p.id === id) : 0) % 4];
 
-  // ---------- меню: включаем сетевые кнопки ----------
-  $('bSearch').disabled = false; $('bSearch').innerHTML = 'Поиск соперника<small>случайная команда 2–4</small>';
-  $('bFriend').onclick = () => openRoom('friend');
-  $('bSearch').onclick = () => openRoom('search');
-  $('joinRow').classList.remove('hide');
-  $('bJoin').onclick = () => joinCode($('joinCode').value.trim());
-  $('chkFill').onchange = e => { if (st.room) st.room.send('fill', e.target.checked); G.sfx.play('ui', { kind: 'fill' }); };
-  $('bLobbyStage').onclick = () => { if (!st.room || !st.lobby) return; const open = Math.min(SIM.CFG.MVP_STAGES, G.account().open); st.room.send('stage', st.lobby.stage >= open ? 1 : st.lobby.stage + 1); };
-  $('bLobbyGo').onclick = () => st.room && st.room.send('start');
-  $('bLobbyBack').onclick = () => { leave(); G.showMenu(); };
-  for (const id of ['bWinMenu', 'bMenu2', 'bMenu']) $(id).addEventListener('click', () => leave());
-
   async function client() { if (!st.client) { const C = await loadLib(); st.client = new C.Client(url); } return st.client; }
-  const opts = kind => ({ kind, stage: Math.min(SIM.CFG.MVP_STAGES, G.account().open), pet: G.pet, name: myName(), open: G.account().open });
-  async function openRoom(kind) {
-    st.kind = kind; showLobbyUI(); setNote(kind === 'search' ? 'Ищем команду…' : 'Создаём комнату…');
-    try { const c = await client(); if (st.room) await leave();
-      const room = kind === 'search' ? await c.joinOrCreate('night', opts('search')) : await c.create('night', opts('friend'));
-      attach(room); } catch (e) { setNote('Сервер недоступен: ' + e.message); }
-  }
-  async function joinCode(code) {
-    code = String(code || '').trim().toUpperCase(); if (!code) return; setNote('Входим…');
-    try { const c = await client(); if (st.room) await leave(); st.kind = 'friend'; attach(await c.joinById(code, opts('friend'))); }
-    catch (e) { setNote('Не удалось войти: ' + (e.message || e)); }
+  // вход: одна комната на id матча и число игроков; старт — сервер, когда соберутся все
+  async function connect() {
+    G.showNet('wait', { n: 0 });
+    try { const c = await client(); if (st.room) await leave(); attach(await c.joinOrCreate('night', { kind: 'match', match, players, pet: G.pet, name: myName() })); }
+    catch (e) { G.showNet('err', { msg: String(e && e.message || e).slice(0, 80) }); }
   }
   async function leave() { const r = st.room; st.room = null; st.active = false; st.lobby = null; sessionStorage.removeItem(RT_KEY); hud(false); if (r) try { await r.leave(true); } catch (e) {} }
 
   function attach(room) {
     st.room = room; sessionStorage.setItem(RT_KEY, room.reconnectionToken);
-    room.onMessage('lobby', m => { st.lobby = m; if (!st.active) renderLobby(); });
-    room.onMessage('note', m => setNote(m));
+    room.onMessage('lobby', m => { st.lobby = m; if (!st.active) G.showNet('wait', { n: m.players.length, code: m.match || m.code }); });
+    room.onMessage('note', () => {});
     room.onMessage('start', m => begin(m.snap));
+    room.onMessage('stage', m => begin(m.snap, true));   // 6-я ночь позади: сервер продолжил игру тем же лагерем (ночи 7–12)
     room.onMessage('resync', m => { st.wait = false; begin(m.snap); st.chat = []; $('chatFeed').innerHTML = ''; for (const c of m.chat || []) addChat(c, true); });
     room.onMessage('snap', m => !st.wait && onSnap(m));
     room.onMessage('world', m => !st.wait && onWorld(m));
@@ -63,40 +48,25 @@ export function initCoop(G, url) {
     room.onMessage('chat', m => addChat(m));
     room.onMessage('chatErr', m => G.hint(m, 1.6, true));
     room.onMessage('result', () => { sessionStorage.removeItem(RT_KEY); });
-    room.onLeave(code => { if (st.room !== room) return; st.room = null; if (st.active && G.mode !== 'over' && code !== 1000 && code !== 4000) reconnect(room.reconnectionToken || sessionStorage.getItem(RT_KEY)); else { st.active = false; hud(false); } });
+    room.onLeave(code => { if (st.room !== room) return; st.room = null;
+      if (st.active && G.mode !== 'over' && code !== 1000 && code !== 4000) reconnect(room.reconnectionToken || sessionStorage.getItem(RT_KEY));
+      else { const was = st.active; st.active = false; hud(false); if (!was && G.mode === 'menu') G.showNet('err', { msg: 'комната закрылась' }); } });
   }
   async function reconnect(tok, tries = 6) {
-    if (!tok) return; G.hint('Связь пропала — переподключаемся…', 3, true);
+    if (!tok) return false; if (st.active) G.hint('Связь пропала — переподключаемся…', 3, true);
     for (let i = 0; i < tries; i++) { try { const c = await client(); const r = await c.reconnect(tok); st.wait = true; attach(r); r.send('resync'); G.hint('Снова в игре', 1.5); return true; } catch (e) { await new Promise(r => setTimeout(r, 800 + i * 700)); } }
-    sessionStorage.removeItem(RT_KEY); st.active = false; hud(false); G.toast('Связь потеряна', 'Комната закрыта или окно возврата истекло'); G.showMenu(); return false;
+    sessionStorage.removeItem(RT_KEY); const was = st.active; st.active = false; hud(false); if (was) { G.sessionEnd(false, 'connection_lost'); G.showNet('lost'); } return false;
   }
-
-  // ---------- лобби ----------
-  function setNote(t) { $('lobbyNote').textContent = t; }
-  function showLobbyUI() { G.setMode('menu'); G.only('lobbyOv'); $('lobbyOv').querySelector('h2').textContent = st.kind === 'search' ? 'Поиск соперника' : 'С другом';
-    $('joinRow').classList.toggle('hide', st.kind === 'search'); $('slots').innerHTML = ''; $('lobbyCode').textContent = '…'; $('bLobbyGo').disabled = true; }
-  function renderLobby() {
-    const L = st.lobby, meId = st.room && st.room.sessionId, host = L.host === meId; if (!L) return; G.only('lobbyOv');
-    $('lobbyCode').textContent = L.kind === 'search' ? '—' : L.code; $('lobbyStage').textContent = stageName(L.stage);
-    $('slots').innerHTML = [0, 1, 2, 3].map(i => { const p = L.players[i], c = SIM.SLOT_COLORS[i];
-      return p ? `<div class="slot${p.id === meId ? ' me' : ''}" style="--c:${c}"><img src="img/${p.pet}.webp" alt=""><span><b>${esc(p.name)}${p.id === meId ? '<em class="tag">ты</em>' : ''}${p.id === L.host ? '<em class="tag">хост</em>' : ''}</b><small>${PETS[p.pet].name} · открыто до этапа ${stageName(p.open)}</small></span></div>`
-        : `<div class="slot empty" style="--c:${c}"><i></i><span><b>Свободно</b><small>${L.fill ? 'добор случайных…' : L.kind === 'search' ? 'ищем…' : 'ждём друга по коду'}</small></span></div>`; }).join('');
-    $('chkFill').checked = L.fill; $('chkFill').disabled = !host || L.kind === 'search'; $('chkFill').closest('label').classList.toggle('hide', L.kind === 'search');
-    $('bLobbyStage').disabled = !host || L.kind === 'search';
-    const n = L.players.length; $('bLobbyGo').disabled = !host || n < 2 || L.kind === 'search';
-    $('bLobbyGo').innerHTML = L.kind === 'search' ? 'Автостарт<small>' + (L.timer ? 'через ' + L.timer + ' с' : 'ждём второго игрока') + '</small>' : host ? (n < 2 ? 'Начать<small>нужно минимум 2 игрока</small>' : 'Начать<small>' + n + ' из 4 · этап ' + stageName(L.stage) + '</small>') : 'Ждём хоста<small>начать может только хост</small>';
-    if (L.kind === 'search') setNote('Ищем команду на этап ' + stageName(L.stage) + (L.timer ? ' · автостарт через ' + L.timer + ' с' : '…'));
-    else if (L.fill && L.timer) setNote('Добор случайных до 4 игроков… ' + L.timer + ' с. Можно начать раньше.');
-    else if (!$('lobbyNote').textContent.startsWith('Никого')) setNote(host ? 'Скажи другу код ' + L.code + ' (или ссылку ?room=' + L.code + '). Минимум 2, максимум 4.' : 'Ты в комнате ' + L.code + '. Ждём старта.');
-  }
-  const stageName = n => { const s = STAGES[n - 1]; return s ? s.from + '–' + s.to : '1–6'; };
 
   // ---------- старт / снимки ----------
-  function begin(snap) {
+  function begin(snap, cont) {
     const s = SIM.deserialize(snap); G.setPID(st.room.sessionId); G.initWorld(s); s.timeScale = 1; st.snaps = []; st.enemies.clear(); st.nodeMap = new Map(s.nodes.map(n => [n.id, n])); st.cur = NP.makeCur(s);
     for (const e of s.enemies) st.enemies.set(e.id, e);
     st.active = true; G.startPlay(); hud(true); for (const [, t] of st.tags) t.parent && t.parent.remove(t); st.tags.clear();
-    G.toast('Командный забег', 'Этап ' + stageName(s.stage) + ' · ' + Object.keys(s.players).length + ' игрока');
+    const n = Object.keys(s.players).length;
+    if (cont) G.toast('Шесть ночей позади!', 'Лагерь и рюкзаки с вами · впереди ночи 7–12');
+    else if (!st.started) { G.clearToasts(); G.toast('Игра на ' + n + ' игроков', 'Ночь ' + s.night + ' из ' + SIM.CFG.MVP_NIGHTS + ' · держите костёр вместе'); }
+    if (!st.started) { st.started = true; G.sessionStart('coop', n, { room: match || (st.lobby && st.lobby.code) || '' }); }
   }
   function onSnap(m) {
     const S = G.S; if (!st.active || !S || !st.cur) return; const fr = NP.applySnap(st.cur, m); st.snaps.push({ at: performance.now(), p: fr.p, e: fr.e }); if (st.snaps.length > 30) st.snaps.shift();
@@ -186,9 +156,8 @@ export function initCoop(G, url) {
   }
   function hud(on) { $('bChat').classList.toggle('hide', !on); $('bPing').classList.toggle('hide', !on); if (!on) $('chatPanel').classList.add('hide'); }
 
-  // ---------- автозапуск: приглашение ?room=КОД или переподключение после перезагрузки ----------
-  (async () => { const tok = sessionStorage.getItem(RT_KEY); if (tok) { if (await reconnect(tok, 2)) return; }
-    const code = Q.get('room'); if (code) { st.kind = 'friend'; showLobbyUI(); $('joinCode').value = code; joinCode(code); } })();
+  // ---------- автозапуск: переподключение после перезагрузки страницы, иначе вход в матч ----------
+  (async () => { const tok = sessionStorage.getItem(RT_KEY); if (tok) { if (await reconnect(tok, 2)) return; } connect(); })();
 
-  return { active: () => st.active && !!st.room, send, frame, state: st, leave, get room() { return st.room; } };
+  return { active: () => st.active && !!st.room, send, frame, state: st, leave, connect, get room() { return st.room; } };
 }

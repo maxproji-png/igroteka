@@ -1,10 +1,11 @@
-// «99 ночей» — клиент прототипа (GDD v0.5): рендер (Three.js r160), ввод, HUD, меню, звук и эффекты.
+// «99 ночей» — клиент прототипа (GDD v0.5): рендер (Three.js r160), ввод, HUD, звук и эффекты. v0.9: своего меню нет — игра стартует сразу,
+//   число игроков приходит из меню Тапышей (?players=1|2|4), итог игры уходит хосту событиями (см. EMBED.md).
 // Вся игровая логика — в js/sim.js (чистое сериализуемое состояние + команды), клиент её только рисует.
 import * as THREE from 'three';
-import { ASSETS, PET_MODELS } from './assets.js?v=0.8.13';
-import * as SIM from './sim.js?v=0.8.13';
-import { GameSfx } from './sfx.js?v=0.8.13';
-import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.8.13';
+import { ASSETS, PET_MODELS } from './assets.js?v=0.9.0';
+import * as SIM from './sim.js?v=0.9.0';
+import { GameSfx } from './sfx.js?v=0.9.0';
+import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.9.0';
 const { CFG, PETS, RECIPES, STAGES } = SIM;
 
 // ---------- параметры ----------
@@ -14,11 +15,15 @@ const FAST = Q.has('fast') ? Math.min(12, Math.max(2, Math.round(+Q.get('fast') 
 //   теперь симуляция делает FAST обычных шагов за кадр — ускорено всё: часы, движение, враги, урон. Только для тестов.
 const DEBUG = Q.get('debug') === '1';
 const NOADAPT = Q.has('noadapt');
-// QA-флаги (только вместе с ?debug=1): night=N — сразу соло в ночь N (1–12) нужного этапа с его стартовым набором, без сейва; unlock=1 — все этапы MVP открыты
-const QA_NIGHT = DEBUG && Q.has('night') ? Math.max(1, Math.min(12, Math.floor(+Q.get('night')) || 1)) : 0, QA_UNLOCK = DEBUG && Q.get('unlock') === '1';
-const TUT_KEY = '99n_tut';
-const SAVE_KEY = '99n_v2_save', PET_KEY = '99n_v1_pet', ACC_KEY = '99n_acc', MUTE_KEY = '99n_mute'; let PID = 'p1';
-// Кооп только с флагом ?server=ws://127.0.0.1:2567 — без него сборка остаётся соло (кнопки сети «скоро»)
+// QA-флаг (только вместе с ?debug=1): night=N — сразу соло в ночь N (1–12) со стартовым набором этой части игры
+const QA_NIGHT = DEBUG && Q.has('night') ? Math.max(1, Math.min(12, Math.floor(+Q.get('night')) || 1)) : 0;
+const VERSION = '0.9.0';
+// v0.9 (решение владельца): игра на 1, 2 или 4 игроков; число — из меню Тапышей: ?players=1|2|4, нет или другое значение → 1. Трёх нет.
+const PLAYERS = ['1', '2', '4'].includes(Q.get('players')) ? +Q.get('players') : 1;
+const TUT_KEY = '99n_tut', MUTE_KEY = '99n_mute'; let PID = 'p1';   // в localStorage — только «обучение пройдено» и звук; прогресса ночей нет
+// v0.9: сохранений между ночами нет — каждая игра один заход. Старые ключи (сейв забега, аккаунт этапов/монет, питомец v0.6) удаляем.
+try { for (const k of ['99n_v2_save', '99n_acc', '99n_v1_pet']) localStorage.removeItem(k); } catch (_) {}
+// Кооп (2 или 4 игрока) — только с ?server=ws://127.0.0.1:…/localhost: публичного сервера нет; без него — понятный экран по-русски
 const NET = /^wss?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d{2,5})?\/?$/.test(Q.get('server') || '') ? Q.get('server') : null; let COOP = null;
 const QUALITY = Q.get('q') || (matchMedia('(pointer:coarse)').matches ? 'low' : 'high');   // слабый телефон — 'low' (по README пака)
 const $ = id => document.getElementById(id);
@@ -361,7 +366,7 @@ let ZZ_TEX = null, BEAM = null;
 // SlotAccent (узелок) не трогаем; геометрия запекается с цветами вершин один раз на цвет, материал — общий питомцев (ночная обводка). +1 draw call на питомца.
 const SCARF_AT = { raccoon: [.47, 1], capybara: [.47, 1.05], dragon: [.48, 1], goose: [.50, .95] }; let scarfP = null; const scarfGeo = {};
 // v0.8: модели художника обновляются под тем же именем — версия в URL, чтобы кэш браузера/Pages не отдавал старые .glb
-function vu(u) { return u + '?v=0.8.13'; }
+function vu(u) { return u + '?v=0.9.0'; }
 function loadScarf() { return scarfP || (scarfP = getLoader().then(L => L.loadAsync(vu('models/art/slot_scarf.glb'))).then(g => { const root = g.scene; root.updateMatrixWorld(true); const ms = []; root.traverse(o => { if (o.isMesh) ms.push(o); }); return { root, ms }; })); }
 function scarfMesh(sc, petK, color) { let g = scarfGeo[color];
   if (!g) { for (const o of sc.ms) if (o.material.name === 'SlotColor') o.material.color = new THREE.Color(color); g = scarfGeo[color] = bakePetMeshes(sc.ms, new THREE.Matrix4().copy(sc.root.matrixWorld).invert()).geometry; }
@@ -471,9 +476,7 @@ function syncEnemies(s, dt) {
 
 // ---------- игра: состояние и связь с симуляцией ----------
 let S = null;                 // состояние мира (из sim.js)
-let mode = 'menu';            // menu | play | pause | over
-// v0.8 (QA2-11): старый выбор из v0.6 (`99n_v1_pet`) больше не читаем и удаляем — питомец только из профиля (в прототипе — ?pet=)
-try { localStorage.removeItem(PET_KEY); } catch (_) {}
+let mode = 'menu';            // menu (вне игры: загрузка, ожидание игроков, нет сервера) | play | pause | over
 let pet = Q.get('pet') || 'raccoon'; if (!PETS[pet]) pet = 'raccoon';   // GDD: питомец только из профиля Тапышей (в прототипе — ?pet= или профиль-заглушка 99n_v1_pet); выбора в меню нет
 const cmdQ = [];              // очередь команд → step()
 const send = c => COOP && COOP.active() ? COOP.send(c) : cmdQ.push({ pid: PID, ...c });
@@ -494,31 +497,41 @@ function syncAudio(force) {
   if (sfx.night !== night) sfx.setNight(night); sfx.setWeather({ rain: !!wx.rain, wind: !!wx.wind, fog: fogName(wx.fog || 0), moths: !!wx.moths }); sfx.setFireLevel(inGame ? S.fire.lv : 1); sfx.setLit(inGame ? S.fire.fuel > 0 : true);
 }
 
-// ---------- аккаунт (в MVP — на сервере; в прототипе — localStorage): открытые этапы, монеты, первый заход дня ----------
-const ACC0 = { open: 1, passed: [], coins: 0, lastDay: '', started: false };
-function account() { try { return { ...ACC0, ...JSON.parse(localStorage.getItem(ACC_KEY) || '{}') }; } catch (e) { return { ...ACC0 }; } }
-function saveAcc(a) { try { localStorage.setItem(ACC_KEY, JSON.stringify(a)); } catch (e) {} }
-const today = () => new Date().toISOString().slice(0, 10);
-const stageName = id => { const st = STAGES[id - 1]; return st.from + '–' + st.to; };
-// состояние ячейки: soon (13–99 и финал) | passed | open | locked; + флаг соло-сейва
-function cellState(id, a = account(), sv = loadSave()) { const save = !!(sv && sv.stage === id); if (id > CFG.MVP_STAGES) return { st: 'soon', save }; if (a.passed.includes(id)) return { st: 'passed', save }; if (QA_UNLOCK) return { st: 'open', save }; return { st: id <= a.open ? 'open' : 'locked', save }; }
-let qaRun = false, runBonus = 0;   // runBonus — монеты «первый заход дня», полученные в этом заходе этапа   // ?debug=1&night=N — забег без сейва
-function save() { if (!S || S.mode !== 'solo' || qaRun) return; try { localStorage.setItem(SAVE_KEY, SIM.serialize(S)); } catch (e) {} }
-function loadSave() { try { const t = localStorage.getItem(SAVE_KEY); if (!t) return null; const s = SIM.deserialize(t); return s.v === 3 ? s : null; } catch (e) { return null; } }
-function startStage(stage) {
-  const a = account(), firstEver = !a.started, seed = +Q.get('seed') || (1 + Math.floor(Math.random() * 99990));
-  const s = SIM.createState({ seed, timeScale: 1, mode: 'solo', nPlayers: 1 }); SIM.addPlayer(s, PID, pet); SIM.beginStage(s, stage, { firstEver });
-  a.started = true; saveAcc(a); qaRun = false; runBonus = 0; TUT.stop(false); initWorld(s); save(); startPlay();
-  let tut = false; try { tut = stage === 1 && !localStorage.getItem(TUT_KEY); } catch (_) {}
-  if (tut) TUT.start(S.fire.fuel > 0);
-  else hint(firstEver ? 'Разожги костёр: подойди к нему и нажми «Разжечь»' : stage === 2 ? 'Этап 7–12: костёр 3-го уровня, в сундуке набор главы' : 'Собирай ветки и ягоды, корми костёр', 4);
+// ---------- события для хоста (Тапыши): window.parent.postMessage + CustomEvent('99nights') на window. Описание — EMBED.md ----------
+const HOST_ORIGIN = Q.get('host_origin') || '*';   // хост может передать свой origin — тогда postMessage уйдёт только ему
+const hostLog = [];
+function hostEvent(type, data = {}) {
+  const msg = { source: '99nights', v: 1, type, version: VERSION, ...data, ts: Date.now() }; hostLog.push(msg);
+  try { if (window.parent && window.parent !== window) window.parent.postMessage(msg, HOST_ORIGIN); } catch (_) {}
+  try { window.dispatchEvent(new CustomEvent('99nights', { detail: msg })); } catch (_) {}
 }
-// QA: сразу в ночь N (1–12) нужного этапа со стартовым набором этого этапа; сейв не пишется и не трогается
+// ---------- сессия: одна игра = один заход, ночи 1–12 подряд (после 6-й ночи — тот же лагерь); сохранений нет ----------
+let sess = null, qaRun = false;
+const sessInfo = () => ({ session: sess.id, players: sess.players, mode: sess.mode });
+function sessionStart(mode, players, extra = {}) {
+  sess = { id: Math.random().toString(36).slice(2, 10), t0: performance.now(), players, mode, over: false };
+  hostEvent('game_start', { ...sessInfo(), pet, seed: S.seed, night: S.night, ...(qaRun ? { qa: true } : {}), ...extra });
+}
+// конец игры: win — пережиты все 12 ночей; reason: fire_out | all_nights | connection_lost | restart | closed
+function sessionEnd(win, reason) {
+  if (!sess || sess.over) return; sess.over = true; const r = (S && S.result) || {}, night = r.night || (S ? S.night : 0);
+  const data = { ...sessInfo(), win, reason, night, nights_survived: win ? night : Math.max(0, night - 1), duration_s: Math.round((performance.now() - sess.t0) / 1000), coins: (r.coins != null ? r.coins : S && S.coins) || 0 };
+  if (win) hostEvent('win', data); hostEvent('game_over', data);
+}
+addEventListener('pagehide', () => { if (sess && !sess.over && mode !== 'menu') sessionEnd(false, 'closed'); });
+function startSolo(extra) {
+  const seed = +Q.get('seed') || (1 + Math.floor(Math.random() * 99990)); let tutDone = false; try { tutDone = !!localStorage.getItem(TUT_KEY); } catch (_) {}
+  const s = SIM.createState({ seed, timeScale: 1, mode: 'solo', nPlayers: 1 }); SIM.addPlayer(s, PID, pet); SIM.beginStage(s, 1, { firstEver: !tutDone });   // первый раз — костёр разжигаешь сам
+  qaRun = false; TUT.stop(false); clearToasts(); initWorld(s); startPlay();
+  if (!tutDone) TUT.start(S.fire.fuel > 0); else hint('Собирай ветки и ягоды, корми костёр', 4);
+  sessionStart('solo', 1, extra);
+}
+// QA: сразу в ночь N (1–12) со стартовым набором этой части игры (ночи 1–6 / 7–12)
 function startQaNight(n) {
   const stage = SIM.stageOf(n), seed = +Q.get('seed') || 7; const s = SIM.createState({ seed, timeScale: 1, mode: 'solo', nPlayers: 1 }); SIM.addPlayer(s, PID, pet); SIM.beginStage(s, stage, {});
-  s.night = n; s.t = SIM.dayLen(s) - 2; qaRun = true; TUT.stop(false); initWorld(s); startPlay(); toast('QA · ночь ' + n, 'Этап ' + stageName(stage) + ' · без сохранения');
+  s.night = n; s.t = SIM.dayLen(s) - 2; qaRun = true; TUT.stop(false); initWorld(s); startPlay(); toast('QA · ночь ' + n, 'Отладочный вход');
+  sessionStart('solo', 1);
 }
-function continueGame() { qaRun = false; TUT.stop(false); const s = loadSave(); if (!s) return showMap(); const p = s.players[PID]; p.x = 0; p.z = 4.2; p.vx = p.vz = 0; p.sleep = p.rest = 0; p.str = Math.max(p.str, 50); p.in = { x: 0, z: 0 }; p.flash.on = false; s.enemies = []; s.result = null; initWorld(s); startPlay(); toast('Этап ' + stageName(S.stage) + ' · ночь ' + SIM.stageNight(S), 'Продолжаем с утра'); }
 const me = () => S.players[PID];
 
 // ---------- HUD ----------
@@ -530,22 +543,26 @@ const lastInv = {};
 function bump(k) { const el = $('iv_' + k); el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
 const fmt = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 let lastPhaseIco = '';
+// v0.9 (перф): HUD пишет в DOM только изменения — каждая запись текста/ширины/иконки перерисовывает слой HUD поверх WebGL
+const setT = (el, v) => { v = String(v); if (el._t !== v) { el._t = v; el.textContent = v; } };
+const setW = (el, pct) => { const v = Math.round(Math.max(0, Math.min(100, pct)) * 2) / 2; if (el._w !== v) { el._w = v; el.style.width = v + '%'; } };
+const icoC = (el, k) => { if (el && el._ico !== k) { el._ico = k; el.innerHTML = IC[k]; } };
 function updHUD() {
   const p = me(), night = S.phase === 'night', len = night ? SIM.nightLen(S) : SIM.dayLen(S);
-  $('nTxt').textContent = 'Ночь ' + SIM.stageNight(S); $('nOf').textContent = '/ ' + SIM.stageLen(S) + ' · ' + S.night + ' из ' + CFG.META;
+  setT($('nTxt'), 'Ночь ' + S.night); setT($('nOf'), '/ ' + CFG.MVP_NIGHTS);
   const wx = S.wx, wsig = [wx.rain, wx.fog, wx.wind, wx.moths, wx.special].join(); if (wsig !== updHUD.wsig) { updHUD.wsig = wsig; const ks = [wx.rain && 'rain', wx.fog > 0 && 'fog', wx.wind && 'wind', wx.moths && 'moth'].filter(Boolean); $('wx').innerHTML = ks.map(k => IC[k]).join('') + (wx.special ? '<b>Ночь 10</b>' : ''); $('wx').classList.toggle('hide', !ks.length); $('top').classList.toggle('special', !!wx.special); }
   const pi = night ? 'moon' : 'sun'; if (pi !== lastPhaseIco) { ico($('nIco'), pi); lastPhaseIco = pi; document.body.classList.toggle('isnight', night); }
-  $('phName').textContent = night ? 'Ночь · до рассвета' : 'День · до ночи'; $('phTime').textContent = fmt((len - S.t) / S.timeScale);
-  $('tbar').firstChild.style.width = (100 * S.t / len) + '%';
-  $('hpb').firstChild.style.width = p.str + '%'; $('hub').firstChild.style.width = p.hunger + '%'; $('fub').firstChild.style.width = (100 * S.fire.fuel / SIM.fireMax(S)) + '%'; $('fLv').textContent = 'Костёр ' + S.fire.lv;
+  setT($('phName'), night ? 'Ночь · до рассвета' : 'День · до ночи'); setT($('phTime'), fmt((len - S.t) / S.timeScale));
+  setW($('tbar').firstChild, (100 * S.t / len));
+  setW($('hpb').firstChild, p.str); setW($('hub').firstChild, p.hunger); setW($('fub').firstChild, (100 * S.fire.fuel / SIM.fireMax(S))); setT($('fLv'), 'Костёр ' + S.fire.lv);
   $('fub').classList.toggle('low', S.fire.fuel / SIM.fireMax(S) < .2);
   for (const [k] of INV) { const v = p.inv[k] || 0; if (lastInv[k] !== v) { if (lastInv[k] !== undefined && v > lastInv[k]) bump(k); lastInv[k] = v; $('iv_' + k).querySelector('b').textContent = v; $('iv_' + k).classList.toggle('zero', !v); } }
   if (!night && !TUT.on && S.fire.fuel <= 0 && S.t < 3 && S.firstLight && hintT <= 0) hint('Костёр не горит — подойди и нажми «Разжечь»', 2);
-  const used = SIM.bagSlots(p.inv), cap = SIM.bagCap(p); $('iv_bag').querySelector('b').textContent = used + '/' + cap; $('iv_bag').classList.toggle('full', used >= cap);
-  const food = (p.inv.berry || 0) + (p.inv.pie || 0) + (SIM.nearFood(p) && !(p.inv.berry > 0) ? S.chest.berry || 0 : 0); $('bEat').querySelector('.n').textContent = food;   /* §11.5: у костра — и ягоды из сундука */ $('bEat').classList.toggle('off', !food); ico($('bEat').querySelector('.ico'), SIM.eatPick(S, p) === 'pie' ? 'pie' : 'berry');   /* QA5-04: значок — то, что реально съестся */
-  const bt = $('bTorch'); bt.classList.toggle('hide', !p.has.flash); bt.querySelector('.n').textContent = Math.round(p.flash.charge) + '%'; bt.classList.toggle('down', p.flash.on);
+  const used = SIM.bagSlots(p.inv), cap = SIM.bagCap(p); setT($('iv_bag').querySelector('b'), used + '/' + cap); $('iv_bag').classList.toggle('full', used >= cap);
+  const food = (p.inv.berry || 0) + (p.inv.pie || 0) + (SIM.nearFood(p) && !(p.inv.berry > 0) ? S.chest.berry || 0 : 0); setT($('bEat').querySelector('.n'), food);   /* §11.5: у костра — и ягоды из сундука */ $('bEat').classList.toggle('off', !food); icoC($('bEat').querySelector('.ico'), SIM.eatPick(S, p) === 'pie' ? 'pie' : 'berry');   /* QA5-04: значок — то, что реально съестся */
+  const bt = $('bTorch'); bt.classList.toggle('hide', !p.has.flash); setT(bt.querySelector('.n'), Math.round(p.flash.charge) + '%'); bt.classList.toggle('down', p.flash.on);
   const sl = p.sleep > 0 || p.rest > 0; $('sleepCard').classList.toggle('hide', !sl);
-  if (sl) { $('sleepT').textContent = PETS[p.pet].name + (p.rest > 0 ? ' отдыхает у костра' : ' устал и уснул'); $('sleepS').textContent = p.rest > 0 ? 'Встанет через ' + Math.ceil(p.rest / S.timeScale) + ' с' : 'Грёзы унесут к костру через ' + Math.ceil(p.sleep / S.timeScale) + ' с'; }
+  if (sl) { setT($('sleepT'), PETS[p.pet].name + (p.rest > 0 ? ' отдыхает у костра' : ' устал и уснул')); setT($('sleepS'), p.rest > 0 ? 'Встанет через ' + Math.ceil(p.rest / S.timeScale) + ' с' : 'Грёзы унесут к костру через ' + Math.ceil(p.sleep / S.timeScale) + ' с'); }
 }
 // QA5-02 + §18.5 (v0.8.9): приоритет подсказок — угроза (2) > костёр (1) > остальное (0). Угроза и костёр держатся ≥ 2 с: равная или младшая подсказка ждёт в очереди;
 //   старшая перебивает, а перебитая подсказка про костёр возвращается в очередь — «Костёр слабеет» не теряется и выходит сразу после «Га-га! Лось».
@@ -721,11 +738,12 @@ function handleEvents() {
       case 'openBench': openCraft(true); sfx.play('ui', { kind: 'click' }); break;
       case 'night': { const w = e.wx || {}; sfx.play('night'); vfx.nightfall(camera);
         if (w.special) { toast('Ночь густого тумана', 'Особая ночь 10 · держись у костра'); hint('Туман закрыл даль. Лось ходит по краю света, клубочки идут двумя волнами', 4); }
-        else { toast('Ночь ' + SIM.stageNight(S) + ' / ' + SIM.stageLen(S), w.title || (S.fire.fuel > 0 ? 'Держись в круге света!' : 'Костёр погас — разожги его!'));
+        else { toast('Ночь ' + e.n + ' / ' + CFG.MVP_NIGHTS, w.title || (S.fire.fuel > 0 ? 'Держись в круге света!' : 'Костёр погас — разожги его!'));
           hint(w.moths ? 'Мотыльки летят на свет и садятся на костёр' : w.rain ? 'Дождь — костёр тает быстрее, подкладывай чаще' : e.n === 3 ? 'Появился Лунный Лось. Он боится света — не ходи во тьму без фонарика' : e.n >= 3 ? 'Лось боится света. Клубочки задувают костёр' : 'Ночью силы тают вне круга света', e.n === 3 ? 4.5 : 3); }
         syncAudio(true); TUT.on && TUT.ev('night', e); break; }
-      case 'dawn': { nodesChanged = true; TUT.on && TUT.ev('dawn', e); const a = account(); let bonus = 0; if (a.lastDay !== today()) { bonus = 50; a.lastDay = today(); runBonus += bonus; } a.coins += e.coins + bonus; saveAcc(a); save(); sfx.play('morning'); vfx.dawn(camera); syncAudio(true);
-        if (!S.result) toast('Ночь ' + (e.n - STAGES[S.stage - 1].from + 1) + ' пережита!', `<span class="coin">${IC.coin}</span>+${e.coins + bonus} монет${bonus ? ' (первый заход дня)' : ''}${e.special ? ' · туман сошёл' : ''} · прогресс сохранён`); break; }
+      case 'dawn': { nodesChanged = true; TUT.on && TUT.ev('dawn', e); sfx.play('morning'); vfx.dawn(camera); syncAudio(true);
+        if (sess && !sess.over) hostEvent('dawn', { ...sessInfo(), night: e.n, coins: e.coins, total_coins: S.coins });
+        if (!(S.result && S.result.mvpEnd)) toast('Ночь ' + e.n + ' пережита!', `<span class="coin">${IC.coin}</span>+${e.coins} монет${e.special ? ' · туман сошёл' : ''}`); break; }
       case 'stageWin': vfx.stageWin([0, 1.3, 0]); stageWin(); break;
       case 'lose': sfx.play('lose'); gameOver(); break;
     }
@@ -893,83 +911,47 @@ function frame(dt) {
   if ((hudT -= dt) <= 0) { hudT = .1; updHUD(); if ($('sheet').classList.contains('on') && recipeSig() !== renderRecipes.sig) renderRecipes(); }
 }
 
-// ---------- режимы и меню: «Соло» / «С другом» / «Поиск соперника», карта этапов, лобби ----------
-const ROLE = { raccoon: 'сбор', capybara: 'лагерь', dragon: 'огонь', goose: 'дозор' };
-// v0.7: ручной выбор питомца убран (GDD v0.5 — питомец только из профиля). Карточка только показывает питомца.
-$('myPet').innerHTML = `<img src="img/${pet}.webp" alt=""><span><small>Твой питомец из профиля</small>${PETS[pet].name} · ${ROLE[pet]}</span>`;
-const OVS = ['startOv', 'soloOv', 'mapOv', 'lobbyOv', 'confirmOv', 'pauseOv', 'overOv', 'winOv', 'loading'];
+// ---------- экраны: ожидание / нет сервера, пауза, итог. Своего меню нет (v0.9) ----------
+const OVS = ['netOv', 'pauseOv', 'overOv', 'winOv', 'loading'];
 const only = id => OVS.forEach(o => $(o).classList.toggle('hide', o !== id));
-const UIK = { bSolo: 'mode', bFriend: 'mode', bMap: 'map', bMap2: 'map', bWinMap: 'map', bLobbyStage: 'map', bMapGo: 'start', bCont: 'play', bRetry: 'play', bNextStage: 'start', cfYes: 'start' };
-document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled || b.closest('#acts')) return; sfx.play('ui', { kind: b.classList.contains('cell') ? 'stage' : UIK[b.id] || 'click' }); }, true);
+const UIK = { bAgain: 'start', bAgain2: 'start', bRestart: 'start', bNetSolo: 'start', bNetRetry: 'click', bResume: 'play' };
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled || b.closest('#acts')) return; sfx.play('ui', { kind: UIK[b.id] || 'click' }); }, true);
 function startPlay() { mode = 'play'; acc = 0; only(null); $('hud').classList.remove('hide'); actShown = ''; lastMove = ''; updHUD.wsig = ''; updHUD(); joyHome(); const p = me(); cam.yaw = 0; camera.position.set(p.x, 6, p.z + 7); cam.look.set(p.x, 1.1, p.z); clock.getDelta(); syncAudio(true); }
-function setPause(on) { if (on && mode !== 'play') return; if (!on && mode !== 'pause') return; mode = on ? 'pause' : 'play'; $('pauseOv').classList.toggle('hide', !on); $('bTutAgain').classList.toggle('hide', !S || S.mode !== 'solo'); input.hold = false; if (!on) clock.getDelta(); }
-function clearWorldEnemies() { if (S) { S.enemies = []; S.wx = SIM.weatherFor(S, 0); for (const [, v] of EV) dropEnemyView(v); EV.clear(); } }
-function showMenu() { TUT.stop(false); mode = 'menu'; openCraft(false); $('hud').classList.add('hide'); only('startOv'); clearWorldEnemies(); }
-function showSolo() { const d = loadSave(); if (!d) return showMap(); mode = 'menu'; only('soloOv'); $('contInfo').textContent = 'Этап ' + stageName(d.stage) + ' · ночь ' + SIM.stageNight(d) + ' / ' + SIM.stageLen(d) + ' · ' + PETS[d.players[PID].pet].name; }
-// карта этапов: 16 ячеек по 6 ночей + финал 97–99; в MVP играбельны 1–6 и 7–12
-let mapSel = 1, mapFor = 'solo', lobby = { stage: 1, fill: false, code: '' };
-function showMap(forWhat = 'solo') {
-  mode = 'menu'; mapFor = forWhat; const a = account(), sv = loadSave();
-  const open = STAGES.filter(st => ['open', 'passed'].includes(cellState(st.id, a, sv).st)).map(st => st.id);
-  mapSel = forWhat === 'lobby' ? lobby.stage : Math.max(...open);
-  $('mapT').textContent = forWhat === 'lobby' ? 'Этап для комнаты' : 'Карта этапов';
-  renderMap(); only('mapOv');
+function setPause(on) { if (on && mode !== 'play') return; if (!on && mode !== 'pause') return; mode = on ? 'pause' : 'play'; $('pauseOv').classList.toggle('hide', !on); const solo = !!S && S.mode === 'solo'; $('bTutAgain').classList.toggle('hide', !solo); $('bRestart').classList.toggle('hide', !solo); input.hold = false; if (!on) clock.getDelta(); }
+function idle() { TUT.stop(false); mode = 'menu'; openCraft(false); $('hud').classList.add('hide'); if (S) { S.enemies = []; for (const [, v] of EV) dropEnemyView(v); EV.clear(); } }
+// экран сети: kind = nosrv (нет ?server=) | wait (ждём игроков) | lost (связь потеряна) | err (сервер не ответил). Тексты — по-русски.
+function showNet(kind, info = {}) {
+  idle(); only('netOv'); const many = PLAYERS === 4 ? 'вчетвером' : 'вдвоём';
+  const T = { nosrv: ['Игра ' + many + ' пока недоступна', 'Для игры ' + many + ' нужен сервер Тапышей, а он не подключён. Открой игру из меню Тапышей или сыграй один.'],
+    wait: ['Ждём игроков', 'В комнате ' + (info.n || 1) + ' из ' + PLAYERS + (info.code ? ' · комната ' + info.code : '') + '. Игра начнётся, когда соберутся все.'],
+    err: ['Сервер не отвечает', 'Не удалось подключиться к игре ' + many + '. Проверь связь и попробуй ещё раз.'],
+    lost: ['Связь потеряна', 'Комната закрыта или время на возврат вышло. Новую игру начни из меню Тапышей.'] }[kind] || ['', ''];
+  if (info.msg) console.warn('net', kind, info.msg);   // техническая причина — только в консоль
+  $('netT').textContent = T[0]; $('netS').textContent = T[1]; $('netOv').dataset.kind = kind;
+  $('bNetRetry').classList.toggle('hide', kind !== 'err'); $('bNetSolo').classList.toggle('hide', kind === 'wait');
 }
-function renderMap() {
-  const a = account(), sv = loadSave(); const LBL = { open: 'открыт', passed: 'пройден', locked: 'закрыт', soon: 'скоро' };
-  $('cells').innerHTML = STAGES.map(st => { const c = cellState(st.id, a, sv), sel = st.id === mapSel, ten = st.from <= 10 && 10 <= st.to;
-    return `<button class="cell ${c.st}${sel ? ' sel' : ''}${st.final ? ' final' : ''}" data-st="${st.id}" data-state="${c.st}" ${c.st === 'soon' || c.st === 'locked' ? 'disabled' : ''}>
-      <b>${st.from}–${st.to}</b><small>${c.st === 'locked' || c.st === 'soon' ? IC.lock : c.st === 'passed' ? IC.star : ''}${LBL[c.st]}</small>${c.save ? `<i class="sv" title="есть сохранение">${IC.save}</i>` : ''}${ten ? '<em>ночь 10</em>' : ''}</button>`; }).join('');
-  const c = cellState(mapSel, a, sv), st = STAGES[mapSel - 1];
-  $('mapInfo').innerHTML = c.save ? 'Есть соло-сохранение: ночь ' + SIM.stageNight(sv) + ' / 6' : mapSel === 2 ? 'Набор главы: костёр 3-го ур., верстак 2-го ур., припасы в сундуке. Ночь 10 — «Ночь густого тумана»' : 'Клубочки мглы, сонные вороны, Лунный Лось с 3-й ночи';
-  $('bMapGo').innerHTML = mapFor === 'lobby' ? 'Выбрать · ' + st.from + '–' + st.to : (c.save ? 'Продолжить · ' : 'Начать · этап ') + st.from + '–' + st.to;
-}
-$('cells').addEventListener('click', e => { const b = e.target.closest('.cell'); if (!b || b.disabled) return; mapSel = +b.dataset.st; renderMap(); });
-$('bMapGo').onclick = () => {
-  if (mapFor === 'lobby') { lobby.stage = mapSel; return showLobby(); }
-  const sv = loadSave(); if (sv && sv.stage === mapSel) return continueGame();
-  if (sv) return confirmBox('Начать этап ' + stageName(mapSel) + '?', 'Незавершённый забег этапа ' + stageName(sv.stage) + ' будет сброшен. Открытые этапы останутся.', () => { localStorage.removeItem(SAVE_KEY); startStage(mapSel); }, showMap);
-  startStage(mapSel);
-};
-$('bMapBack').onclick = () => mapFor === 'lobby' ? showLobby() : loadSave() ? showSolo() : showMenu();
-function confirmBox(t, sub, yes, no) { only('confirmOv'); $('cfT').textContent = t; $('cfS').textContent = sub; $('cfYes').onclick = yes; $('cfNo').onclick = no || showMenu; }
-// «С другом»: лобби 2–4 с кодом и галочкой «Добрать случайных» (по умолчанию выключена). Сети пока нет — «Начать» ждёт второго игрока.
-function showLobby() {
-  mode = 'menu'; if (!lobby.code) lobby.code = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
-  const a = account(); $('lobbyCode').textContent = lobby.code; $('lobbyStage').textContent = stageName(lobby.stage); $('chkFill').checked = lobby.fill;
-  $('slots').innerHTML = [0, 1, 2, 3].map(i => i === 0 ? `<div class="slot me" style="--c:${SIM.SLOT_COLORS[0]}"><img src="img/${pet}.webp" alt=""><span><b>Ты · ${PETS[pet].name}</b><small>открыто до этапа ${stageName(a.open)} · хост</small></span></div>` : `<div class="slot empty" style="--c:${SIM.SLOT_COLORS[i]}"><i></i><span><b>Свободно</b><small>${lobby.fill ? 'добор случайных…' : 'ждём друга по коду'}</small></span></div>`).join('');
-  $('lobbyNote').textContent = lobby.fill ? 'Добор до 4 игроков из «Поиска соперника» заработает с сервером (скоро). Можно выключить галочку.' : 'Позови друга кодом или ссылкой. Минимум 2 игрока, максимум 4.';
-  only('lobbyOv');
-}
-$('chkFill').onchange = e => { lobby.fill = e.target.checked; sfx.play('ui', { kind: 'fill' }); showLobby(); };
-$('bLobbyStage').onclick = () => showMap('lobby');
-$('bLobbyBack').onclick = showMenu;
-// поражение: в соло можно сразу повторить эту ночь с состояния утра
+$('bNetRetry').onclick = () => { if (COOP) COOP.connect(); };
+$('bNetSolo').onclick = () => { if (COOP) COOP.leave(); startSolo({ fallback_from: PLAYERS }); };
+// поражение: костёр погас к рассвету. Соло — «Сыграть снова» (новый заход с ночи 1); кооп — новая игра из меню Тапышей
 function gameOver() { clearToasts(); $('hint').classList.add('hide');
-  mode = 'over'; input.hold = false; openCraft(false); const r = S.result || {};
+  mode = 'over'; input.hold = false; openCraft(false); const r = S.result || {}, n = r.night || S.night, solo = S.mode === 'solo';
   $('overT').textContent = 'Костёр погас';
-  $('overS').innerHTML = `Ночь ${r.night - STAGES[(r.stage || 1) - 1].from + 1} / 6 этапа ${stageName(r.stage || 1)}. Открытые этапы не теряются.<br><span class="coin">${IC.coin}</span> за пережитые ночи: ${r.coins || 0}`;
-  const d = S.mode === 'solo' ? loadSave() : null; $('bRetry').classList.toggle('hide', !d); $('bMap2').classList.toggle('hide', S.mode !== 'solo'); if (d) $('bRetry').innerHTML = 'Повторить ночь<small>с утра ночи ' + SIM.stageNight(d) + ' / 6</small>';
-  only('overOv');
+  $('overS').innerHTML = `Ночь ${n} из ${CFG.MVP_NIGHTS} · пережито ночей: ${Math.max(0, n - 1)}<br><span class="coin">${IC.coin}</span> за игру: ${r.coins || 0}` + (solo ? '' : '<br>Новая игра — из меню Тапышей.');
+  $('bAgain').classList.toggle('hide', !solo); only('overOv'); sessionEnd(false, 'fire_out');
 }
-// победа этапа: открывает следующий; соло может сразу идти дальше с тем же лагерем
-function stageWin() { clearToasts(); $('hint').classList.add('hide');
-  mode = 'over'; input.hold = false; openCraft(false); const r = S.result, a = account();
-  if (!a.passed.includes(r.stage)) a.passed.push(r.stage); a.open = Math.max(a.open, Math.min(CFG.MVP_STAGES + 1, r.stage + 1)); a.coins += 100; saveAcc(a);
-  if (S.mode === 'solo') localStorage.removeItem(SAVE_KEY); sfx.play('win'); const coop = S.mode !== 'solo';
-  $('winT').textContent = 'Этап ' + stageName(r.stage) + ' пройден!';
-  // v0.8 (QA1-14): бонус «первый заход дня» показываем отдельной строкой и в итоге — сумма = фактическое начисление
-  $('winS').innerHTML = `Утро после ${r.night}-й ночи, костёр горит.<br><span class="coin">${IC.coin}</span> за этап: ${r.coins} (вместе с бонусом +100)` + (runBonus ? `<br>+${runBonus} за первый заход дня · всего ${r.coins + runBonus}` : '') + (r.mvpEnd ? '<br>Этапы 13–99 — скоро.' : '');
-  $('bNextStage').classList.toggle('hide', !!r.mvpEnd || coop); $('bWinMap').classList.toggle('hide', coop); if (coop) $('winS').innerHTML += '<br>Командный забег: один этап за заход.'; if (!r.mvpEnd) $('bNextStage').innerHTML = 'Дальше: этап ' + stageName(r.stage + 1) + '<small>лагерь и рюкзак остаются</small>';
-  only('winOv');
+// 6-я ночь позади — игра идёт дальше тем же лагерем (в коопе это делает сервер); после 12-й — победа
+function stageWin() { const r = S.result || {};
+  if (!r.mvpEnd) { if (S.mode === 'solo') SIM.continueNextStage(S); toast('Шесть ночей позади!', 'Лагерь и рюкзак с тобой · впереди ночи 7–12'); return; }
+  clearToasts(); $('hint').classList.add('hide'); mode = 'over'; input.hold = false; openCraft(false); sfx.play('win'); const solo = S.mode === 'solo';
+  $('winT').textContent = 'Все ' + CFG.MVP_NIGHTS + ' ночей пережиты!';
+  $('winS').innerHTML = `Утро после ${r.night}-й ночи, костёр горит.<br><span class="coin">${IC.coin}</span> за игру: ${r.coins || 0}` + (solo ? '' : '<br>Новая игра — из меню Тапышей.');
+  $('bAgain2').classList.toggle('hide', !solo); only('winOv'); sessionEnd(true, 'all_nights');
 }
-$('bNextStage').onclick = () => { if (SIM.continueNextStage(S)) { save(); startPlay(); toast('Этап ' + stageName(S.stage), 'Лагерь остался с тобой'); } };
-$('bSolo').onclick = showSolo; $('bFriend').onclick = showLobby; $('bMap').onclick = () => showMap(); $('bBack1').onclick = showMenu;
-$('bNewRun').onclick = () => { const d = loadSave(); confirmBox('Новый забег?', 'Сбросится только незавершённый забег этапа ' + (d ? stageName(d.stage) : '') + '. Открытые этапы останутся.', () => { localStorage.removeItem(SAVE_KEY); showMap(); }, showSolo); };
-// v0.8: «Повторить обучение» в паузе — подсказки первого дня запускаются заново прямо в текущем соло-забеге
+$('bAgain').onclick = () => startSolo(); $('bAgain2').onclick = () => startSolo();
+$('bRestart').onclick = () => { if (!S || S.mode !== 'solo') return; sessionEnd(false, 'restart'); $('pauseOv').classList.add('hide'); startSolo(); };
+// v0.8: «Повторить обучение» в паузе — подсказки первого дня запускаются заново прямо в текущем соло-заходе
 $('bTutAgain').onclick = () => { try { localStorage.removeItem(TUT_KEY); } catch (_) {} setPause(false); TUT.stop(false); TUT.start(S.fire.fuel > 0); hint('Обучение начато заново', 1.6); };
-$('bCont').onclick = continueGame; $('bRetry').onclick = continueGame; $('bResume').onclick = () => setPause(false);
-$('bMenu').onclick = showMenu; $('bMenu2').onclick = showMenu; $('bMap2').onclick = () => showMap(); $('bWinMap').onclick = () => showMap(); $('bWinMenu').onclick = showMenu;
+$('bResume').onclick = () => setPause(false);
 document.querySelectorAll('.mute').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); setMute(!sfx.muted); })); setMute(sfx.muted);
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'play' && !(COOP && COOP.active())) setPause(true); if (sfx._ctx) { if (document.hidden) sfx._ctx.suspend().catch(() => {}); else if (sfx.ready) sfx._ctx.resume().catch(() => {}); } });
 
@@ -979,14 +961,15 @@ function loop() {
   requestAnimationFrame(loop); if (document.hidden) return; const raw = clock.getDelta(), dt = Math.min(.05, raw);
   frame(dt); updParts(dt); updFloats(dt); updBlobs(); renderer.render(scene, camera);
   fpsAcc += raw; fpsN++; if (fpsAcc >= .5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0;
-    // v0.7: вниз быстрее (FPS < 30 две секунды → −0,2), вверх осторожно (FPS > 55 восемь секунд → +0,1 до потолка)
-    if (!NOADAPT && mode === 'play') { if (fps < 30) { lowT += .5; hiT = 0; } else { lowT = 0; hiT = fps > 55 ? hiT + .5 : 0; }
+    // v0.7: вниз быстрее, вверх осторожно (FPS > 55 восемь секунд → +0,1 до потолка). v0.9 (перф): порог «вниз» 30 → 40 FPS —
+    //   на телефоне 30–40 FPS уже заметно дёргается; лучше чуть мягче картинка, но ровные кадры (пол — 0,75)
+    if (!NOADAPT && mode === 'play') { if (fps < 40) { lowT += .5; hiT = 0; } else { lowT = 0; hiT = fps > 55 ? hiT + .5 : 0; }
       if (lowT >= 2 && pixelRatio > .75) { pixelRatio = Math.max(.75, pixelRatio - .2); renderer.setPixelRatio(pixelRatio); resize(); lowT = 0; }
       if (hiT >= 8 && pixelRatio < PR_CAP) { pixelRatio = Math.min(PR_CAP, pixelRatio + .1); renderer.setPixelRatio(pixelRatio); resize(); hiT = 0; } }
     if (DEBUG) { const i = renderer.info.render; dbg.textContent = `FPS ${fps.toFixed(0)}  calls ${i.calls}  tris ${i.triangles}  px ${pixelRatio.toFixed(2)}  врагов ${S ? S.enemies.length : 0}  ×${FAST}`; } }
 }
 // API для тестов и отладки (только чтение/служебное)
-window.__g = { scene, input, SIM, get S() { return S; }, get mode() { return mode; }, send, save, loadSave, startStage, continueGame, showMap, showMenu, account, saveAcc, sfx, vfx, fireFx, setMute, renderer, camera, cam, quality: QUALITY, assets: ASSET_STATE, occ: OCC, get coop() { return COOP; }, get PID() { return PID; },
+window.__g = { scene, input, SIM, get S() { return S; }, get mode() { return mode; }, send, startSolo, showNet, hostLog, PLAYERS, VERSION, sfx, vfx, fireFx, setMute, renderer, camera, cam, quality: QUALITY, assets: ASSET_STATE, occ: OCC, get coop() { return COOP; }, get PID() { return PID; },
   teleport: (x, z) => { const p = me(); p.x = x; p.z = z; const cp = Math.cos(cam.pitch); camera.position.set(x + Math.sin(cam.yaw) * cp * cam.dist, 1.1 + Math.sin(cam.pitch) * cam.dist, z + Math.cos(cam.yaw) * cp * cam.dist); cam.look.set(x, 1.1, z); },
   look: (yaw, pitch) => { cam.yaw = yaw; if (pitch) cam.pitch = pitch; dragT = performance.now(); },
   tut: TUT, fb: FB, ch: CH, IC, startQaNight, hintLog, toastTest: (a, b) => toast(a, b), hintTest: t => hint(t, 3), hintP: (t, d, w, pr, ok) => hint(t, d, w, pr, ok), hintPump, get hintQ() { return hintQ; }, floats, floatText, stats: () => ({ fps: Math.round(fps), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, px: pixelRatio }), get target() { return target; }, ready: false };
@@ -1007,13 +990,26 @@ async function loadStaticAssets() {
   // виды врагов, созданные до загрузки, пересоздаём уже с моделями
   for (const [, v] of EV) dropEnemyView(v); EV.clear();
 }
+// v0.9 (перф): прогрев шейдеров до игры — враги (скин-материал, мотыльки, глаза) и всё, что днём скрыто (ночные частицы):
+//   иначе наступление ночи и первый выход врагов давали рывок 100–300 мс на компиляции
+function prewarm() {
+  try { const ids = []; for (const k of ['mist', 'crow', 'moose', 'moth']) { if (!CR[k] && !EG[k]) continue; const id = 'warm_' + k; const v = enemyView({ id, k, x: 0, z: 0, y: 0, ry: 0, st: 'idle' }); v.g.position.set(0, -40, 0); ids.push(id); }
+    if (vfx._ensureFb) vfx._ensureFb();   // эффекты-«отклики» (искры рассвета/ночи, победы) создаются лениво — создаём заранее
+    const hid = []; scene.traverse(o => { if (!o.visible) { hid.push(o); o.visible = true; } });   // скрытое днём (ночные частицы и т. п.) тоже компилируем
+    renderer.compile(scene, camera); for (const o of hid) o.visible = false; renderer.render(scene, camera); for (const id of ids) { const v = EV.get(id); if (v) dropEnemyView(v); EV.delete(id); } }
+  catch (e) { console.warn('prewarm', e.message); }
+}
 // API для кооп-модуля (грузится только с ?server=)
 const API = { get S() { return S; }, setS: v => { S = v; }, get PID() { return PID; }, setPID: id => { PID = id; }, get mode() { return mode; }, setMode: m => { mode = m; }, get pet() { return pet; },
-  initWorld, startPlay, only, toast, hint, showMenu, handleEvents, syncNodes, syncBuilds, account, stageName, PV, scene, camera, THREE, sfx, IC, me, input, setPause };
+  initWorld, startPlay, only, toast, hint, showNet, idle, handleEvents, syncNodes, syncBuilds, sessionStart, sessionEnd, clearToasts, PLAYERS, PV, scene, camera, THREE, sfx, IC, me, input, setPause };
 (async () => {
-  showMenu(); loop();
-  if (NET) import('./coop.js?v=0.8.13').then(m => { COOP = m.initCoop(API, NET); window.__g.coopReady = true; }).catch(e => { console.error('coop', e); }); const assetsP = loadStaticAssets().catch(e => console.warn('assets', e.message));
+  idle(); only('loading'); loop();
+  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.9.0') : null;
+  const assetsP = loadStaticAssets().catch(e => console.warn('assets', e.message));
   try { await Promise.race([loadPet(pet), new Promise(r => setTimeout(r, 6000))]); } catch (e) { console.warn('pet', e.message); }
-  await Promise.race([assetsP, new Promise(r => setTimeout(r, 8000))]); $('loading').classList.add('hide'); window.__g.ready = true;
-  if (QA_NIGHT && !NET) startQaNight(QA_NIGHT);
+  await Promise.race([assetsP, new Promise(r => setTimeout(r, 8000))]); prewarm(); $('loading').classList.add('hide'); window.__g.ready = true;
+  if (QA_NIGHT) return startQaNight(QA_NIGHT);
+  if (PLAYERS === 1) return startSolo();
+  if (!coopP) return showNet('nosrv');
+  showNet('wait'); try { const m = await coopP; COOP = m.initCoop(API, NET, PLAYERS); window.__g.coopReady = true; } catch (e) { console.error('coop', e); showNet('err', { msg: e.message }); }
 })();

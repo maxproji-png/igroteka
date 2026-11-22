@@ -15,7 +15,8 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 :root{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
 .ui{position:fixed;inset:0;pointer-events:none}
 .ui>*{pointer-events:auto}
-.card{background:rgba(255,255,255,.88);border-radius:20px;box-shadow:0 6px 18px rgba(40,60,110,.16),0 1px 0 rgba(255,255,255,.9) inset;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+/* v0.9 (перф): без backdrop-filter — размытие под HUD пересчитывалось каждый кадр поверх WebGL (WebKit: 2 → 60 FPS) */
+.card{background:rgba(255,255,255,.93);border-radius:20px;box-shadow:0 6px 18px rgba(40,60,110,.16),0 1px 0 rgba(255,255,255,.9) inset}
 #top{position:absolute;left:calc(10px + var(--sl));top:calc(10px + var(--st));width:min(56vw,230px);padding:10px 12px 10px;pointer-events:none}
 #night{font-weight:900;font-size:20px;display:flex;align-items:center;gap:7px;line-height:1}
 #night small{font-weight:800;font-size:14px;color:#8a93ab}
@@ -105,7 +106,7 @@ body.isnight #hint.warn{background:#fff1f1}
 .rc.done{opacity:.6}
 .ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px calc(24px + var(--sr)) calc(24px + var(--sb)) calc(24px + var(--sl));background:linear-gradient(180deg,rgba(143,211,255,.25),rgba(255,255,255,.55));text-align:center}
 .ov.hide,.hide{display:none!important}
-#pauseOv,#overOv,#winOv,#confirmOv{background:rgba(236,246,255,.86);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+#pauseOv,#overOv,#winOv,#netOv{background:rgba(236,246,255,.93)}
 .ov h1{margin:0;font-size:52px;font-weight:900;color:#fff;text-shadow:0 4px 0 #3e8f4f,0 8px 22px rgba(30,70,40,.35);letter-spacing:.5px;line-height:1}
 .ov h2{margin:0;font-size:28px;font-weight:900;color:#33405a}
 .ov p{margin:0 0 8px;font-weight:800;color:#55607a;font-size:15px;max-width:320px}
@@ -113,7 +114,6 @@ body.isnight #hint.warn{background:#fff1f1}
 .big.alt{background:#fff;color:#33405a;box-shadow:0 5px 0 #c9d2e3,0 10px 20px rgba(40,60,110,.15)}
 .big small{display:block;font-size:12px;opacity:.85}
 .big:active{transform:translateY(3px)}
-#startOv .card{padding:10px 16px;font-weight:800;font-size:13px;color:#6b7590;max-width:320px}
 #dbg{position:absolute;left:50%;bottom:var(--sb);transform:translateX(-50%);font:10px/1.3 monospace;background:rgba(0,0,0,.55);color:#bfffbf;padding:3px 7px;border-radius:6px;pointer-events:none;white-space:pre}
 .ft{position:absolute;left:0;top:0;font-weight:900;font-size:18px;color:#fff;text-shadow:0 2px 0 rgba(40,60,110,.5),0 0 6px rgba(40,60,110,.4);pointer-events:none;will-change:transform;white-space:nowrap}
 .ft.bad{color:#ff6b7f}
@@ -128,33 +128,11 @@ body.isnight #hint.warn{background:#fff1f1}
 .btn.mute svg,.mute svg{width:22px;height:22px}
 .corner{position:absolute!important;right:calc(12px + var(--sr));top:calc(12px + var(--st));width:44px;height:44px;border:0;display:grid;place-items:center}
 .coin svg{width:16px;height:16px;vertical-align:-3px;margin-right:2px}
-.petcard{border:0;display:flex;align-items:center;gap:10px;padding:8px 16px 8px 8px;font:inherit;font-weight:900;font-size:15px;color:#33405a;text-align:left}
-.petcard img{width:48px;height:48px;border-radius:14px}
-.petcard small{display:block;font-size:11px;color:#8a93ab;font-weight:800}
-.link{border:0;background:none;font:inherit;font-weight:900;font-size:15px;color:#55607a;padding:8px 18px;min-height:44px}
 .ov p.small{font-size:13px;margin:-4px 0 2px}
-#cells{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;width:min(100%,350px)}
-.cell{position:relative;border:0;border-radius:16px;padding:9px 2px 7px;font:inherit;background:rgba(255,255,255,.92);box-shadow:0 3px 0 #c9d2e3;color:#33405a}
-.cell b{display:block;font-size:16px;font-weight:900}
-.cell small{display:flex;align-items:center;justify-content:center;gap:2px;font-size:10px;font-weight:900;color:#3ea851}
-.cell small svg{width:12px;height:12px}
-.cell.passed small{color:#d99a1a}
-.cell.locked,.cell.soon{background:rgba(255,255,255,.5);box-shadow:none;color:#9aa3b8}
-.cell.locked small,.cell.soon small{color:#9aa3b8}
-.cell.sel{box-shadow:0 0 0 3px #5ccf6e,0 3px 0 #3ea851}
-.cell.final{grid-column:span 4}
-.cell .sv{position:absolute;right:3px;top:3px;width:16px;height:16px}
-.cell .sv svg{width:16px;height:16px}
-.cell em{position:absolute;left:4px;top:3px;font-style:normal;font-size:8px;font-weight:900;color:#5b6fe0}
-#mapInfo{padding:9px 14px;font-size:12px;font-weight:800;color:#55607a;max-width:350px}
-.lobbybox{width:min(100%,350px);padding:12px;text-align:left}
-.lrow{display:flex;align-items:center;gap:8px;font-weight:800;font-size:13px;color:#6b7590;margin:4px 0 8px}
-.lrow b{font-size:20px;color:#33405a;letter-spacing:2px;flex:1}
 .mini{border:0;border-radius:12px;padding:6px 10px;min-height:44px;min-width:44px;font:inherit;font-weight:900;font-size:12px;background:#eef2f9;color:#55607a}
 .mini small{display:block;font-size:9px}
 .mini:disabled{opacity:.6}
-#slots{display:grid;gap:6px;margin-bottom:8px}
-#joinRow input,#chatIn{flex:1;min-width:0;min-height:44px;border:2px solid #e3e8f2;border-radius:12px;padding:7px 10px;font:inherit;font-weight:800;font-size:14px;color:#33405a;background:#fff}
+#chatIn{flex:1;min-width:0;min-height:44px;border:2px solid #e3e8f2;border-radius:12px;padding:7px 10px;font:inherit;font-weight:800;font-size:14px;color:#33405a;background:#fff}
 #bChat,#bPing{position:absolute;left:calc(12px + var(--sl,0px));width:58px;height:54px;border:0;display:grid;place-items:center;font-weight:900;font-size:10px;color:#55607a;padding:2px}
 #bChat b,#bPing b{font-size:18px;line-height:1}#bChat{bottom:calc(214px + var(--sb))}#bPing{bottom:calc(274px + var(--sb))}
 #bChat .n{position:absolute;right:-4px;top:-4px;background:#ff6b7f;color:#fff;border-radius:9px;padding:1px 5px;font-style:normal}
@@ -164,16 +142,6 @@ body.isnight #hint.warn{background:#fff1f1}
 #chatFeed p{margin:0}#chatFeed b{color:var(--c)}
 #chatTpl{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}#chatTpl button{border:0;border-radius:10px;padding:5px 8px;min-height:44px;font:inherit;font-size:11px;font-weight:800;background:#eef2f9;color:#55607a}
 .chRow{display:flex;gap:6px}
-.slot .tag{display:inline-block;vertical-align:2px;font-style:normal;line-height:15px;font-size:10px;font-weight:900;color:#fff;background:var(--c);border-radius:8px;padding:1px 6px;margin-left:4px}
-.slot{display:flex;align-items:center;gap:8px;padding:6px;border-radius:14px;background:#f5f8fd;border-left:5px solid var(--c)}
-.slot img,.slot i{width:36px;height:36px;border-radius:10px;display:block;background:#e3e8f3}
-.slot b{display:block;font-size:13px;font-weight:900}
-.slot small{display:block;font-size:11px;font-weight:800;color:#8a93ab}
-.slot.empty{opacity:.75}
-.chk{display:flex;align-items:center;gap:10px;font-weight:900;font-size:15px;padding:6px 2px;min-height:44px}
-.chk input{width:24px;height:24px;accent-color:#5ccf6e}
-.chk small{font-size:11px;color:#8a93ab}
-#lobbyNote{font-size:12px;margin:4px 0 0;color:#6b7590;font-weight:800}
 .big:disabled{background:#d5dbe6;box-shadow:0 5px 0 #bcc4d3;color:#fff}
 .ov h1.win{font-size:46px}
 #tut{transform-origin:left top;position:absolute;left:calc(10px + var(--sl));top:calc(184px + var(--st));width:min(calc(100vw - 96px),330px);padding:10px 12px 10px 14px;display:flex;gap:10px;align-items:center;pointer-events:none;border:2px solid #ffd23c}
@@ -183,7 +151,6 @@ body.isnight #hint.warn{background:#fff1f1}
 #tutSkip{pointer-events:auto;border:0;border-radius:12px;padding:8px 10px;min-height:44px;font:inherit;font-weight:900;font-size:12px;background:#eef2f9;color:#6b7590;flex:none}
 .fly{position:absolute;left:0;top:0;width:28px;height:28px;pointer-events:none;will-change:transform;filter:drop-shadow(0 2px 2px rgba(40,60,110,.35));z-index:4}
 .fly svg{width:28px;height:28px}
-div.petcard{cursor:default}
 #rot{display:none}
 @media (orientation:landscape) and (max-height:500px){#rot{display:flex;position:fixed;inset:0;z-index:9;background:#8fd3ff;align-items:center;justify-content:center;font-weight:900;font-size:20px;color:#fff;text-align:center;padding:30px}}
 </style>
@@ -227,51 +194,14 @@ div.petcard{cursor:default}
   <div id="dbg" class="hide"></div>
 </div>
 <div class="ui">
-  <div id="startOv" class="ov">
-    <button class="card btn mute corner" aria-label="Звук"></button>
-    <h1>99 ночей</h1>
-    <p>Переживи ночи в лесу: днём собирай ветки и ягоды, ночью держи костёр. Этапы по 6 ночей.</p>
-    <div class="petcard card" id="myPet"></div>
-    <button class="big" id="bSolo">Соло</button>
-    <button class="big alt" id="bFriend">С другом</button>
-    <button class="big alt" id="bSearch" disabled>Поиск соперника<small>скоро — нужен сервер</small></button>
-  </div>
-  <div id="soloOv" class="ov hide">
-    <h2>Соло</h2>
-    <button class="big" id="bCont"><span>Продолжить</span><small id="contInfo"></small></button>
-    <button class="big alt" id="bNewRun">Новый забег</button>
-    <button class="big alt" id="bMap">Карта этапов</button>
-    <button class="link" id="bBack1">Назад</button>
-  </div>
-  <div id="mapOv" class="ov hide">
-    <h2 id="mapT">Карта этапов</h2>
-    <p class="small">По 6 ночей. В первой версии открыты <span class="nw">ночи 1–12</span>, дальше — скоро.</p>
-    <div id="cells"></div>
-    <div id="mapInfo" class="card"></div>
-    <button class="big" id="bMapGo">Начать</button>
-    <button class="link" id="bMapBack">Назад</button>
-  </div>
-  <div id="lobbyOv" class="ov hide">
-    <h2>С другом</h2>
-    <div class="card lobbybox">
-      <div class="lrow"><span>Код комнаты</span><b id="lobbyCode">----</b><button class="mini" disabled>Пригласить<small>скоро</small></button></div>
-      <div class="lrow hide" id="joinRow"><input id="joinCode" placeholder="Код друга" maxlength="8" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase"><button class="mini" id="bJoin">Войти</button></div>
-      <div id="slots"></div>
-      <div class="lrow"><span>Этап</span><b id="lobbyStage">1–6</b><button class="mini" id="bLobbyStage">Сменить</button></div>
-      <label class="chk"><input type="checkbox" id="chkFill"><span>Добрать случайных <small>до 4 игроков</small></span></label>
-      <p id="lobbyNote"></p>
-    </div>
-    <button class="big" id="bLobbyGo" disabled>Начать<small>нужно минимум 2 игрока · сеть скоро</small></button>
-    <button class="link" id="bLobbyBack">Назад</button>
-  </div>
-  <div id="confirmOv" class="ov hide"><h2 id="cfT">Точно?</h2><p id="cfS"></p><button class="big" id="cfYes">Да</button><button class="big alt" id="cfNo">Отмена</button></div>
-  <div id="pauseOv" class="ov hide"><button class="card btn mute corner" aria-label="Звук"></button><h2>Пауза</h2><button class="big" id="bResume">Продолжить</button><button class="big alt" id="bTutAgain">Повторить обучение<small>подсказки первого дня заново</small></button><button class="big alt" id="bMenu">В меню</button></div>
-  <div id="overOv" class="ov hide"><h2 id="overT">Костёр погас</h2><p id="overS"></p><button class="big" id="bRetry">Повторить ночь</button><button class="big alt" id="bMap2">Карта этапов</button><button class="big alt" id="bMenu2">В меню</button></div>
-  <div id="winOv" class="ov hide"><h1 class="win">Утро!</h1><h2 id="winT">Этап пройден</h2><p id="winS"></p><button class="big" id="bNextStage">Дальше</button><button class="big alt" id="bWinMap">Карта этапов</button><button class="link" id="bWinMenu">В меню</button></div>
+  <div id="pauseOv" class="ov hide"><button class="card btn mute corner" aria-label="Звук"></button><h2>Пауза</h2><button class="big" id="bResume">Продолжить</button><button class="big alt" id="bTutAgain">Повторить обучение<small>подсказки первого дня заново</small></button><button class="big alt" id="bRestart">Начать заново<small>новая игра с ночи 1</small></button></div>
+  <div id="overOv" class="ov hide"><h2 id="overT">Костёр погас</h2><p id="overS"></p><button class="big" id="bAgain">Сыграть снова<small>новая игра с ночи 1</small></button></div>
+  <div id="winOv" class="ov hide"><h1 class="win">Утро!</h1><h2 id="winT">Все ночи пережиты!</h2><p id="winS"></p><button class="big" id="bAgain2">Сыграть снова<small>новая игра с ночи 1</small></button></div>
+  <div id="netOv" class="ov hide"><button class="card btn mute corner" aria-label="Звук"></button><h1>99 ночей</h1><h2 id="netT"></h2><p id="netS"></p><button class="big hide" id="bNetRetry">Повторить</button><button class="big alt hide" id="bNetSolo">Играть одному</button></div>
   <div id="loading" class="ov" style="background:#8fd3ff"><h1>99 ночей</h1><p>Загрузка…</p></div>
 </div>
 <div id="rot">Поверни телефон вертикально</div>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/game.js?v=0.8.13"></script>
+<script type="module" src="./js/game.js?v=0.9.0"></script>
 </body>
 </html>
