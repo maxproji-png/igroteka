@@ -2,10 +2,10 @@
 //   число игроков приходит из меню Тапышей (?players=1|2|4), итог игры уходит хосту событиями (см. EMBED.md).
 // Вся игровая логика — в js/sim.js (чистое сериализуемое состояние + команды), клиент её только рисует.
 import * as THREE from 'three';
-import { ASSETS, PET_MODELS } from './assets.js?v=0.9.0';
-import * as SIM from './sim.js?v=0.9.0';
-import { GameSfx } from './sfx.js?v=0.9.0';
-import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.9.0';
+import { ASSETS, PET_MODELS } from './assets.js?v=0.9.1';
+import * as SIM from './sim.js?v=0.9.1';
+import { GameSfx } from './sfx.js?v=0.9.1';
+import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.9.1';
 const { CFG, PETS, RECIPES, STAGES } = SIM;
 
 // ---------- параметры ----------
@@ -17,7 +17,7 @@ const DEBUG = Q.get('debug') === '1';
 const NOADAPT = Q.has('noadapt');
 // QA-флаг (только вместе с ?debug=1): night=N — сразу соло в ночь N (1–12) со стартовым набором этой части игры
 const QA_NIGHT = DEBUG && Q.has('night') ? Math.max(1, Math.min(12, Math.floor(+Q.get('night')) || 1)) : 0;
-const VERSION = '0.9.0';
+const VERSION = '0.9.1';
 // v0.9 (решение владельца): игра на 1, 2 или 4 игроков; число — из меню Тапышей: ?players=1|2|4, нет или другое значение → 1. Трёх нет.
 const PLAYERS = ['1', '2', '4'].includes(Q.get('players')) ? +Q.get('players') : 1;
 const TUT_KEY = '99n_tut', MUTE_KEY = '99n_mute'; let PID = 'p1';   // в localStorage — только «обучение пройдено» и звук; прогресса ночей нет
@@ -366,7 +366,7 @@ let ZZ_TEX = null, BEAM = null;
 // SlotAccent (узелок) не трогаем; геометрия запекается с цветами вершин один раз на цвет, материал — общий питомцев (ночная обводка). +1 draw call на питомца.
 const SCARF_AT = { raccoon: [.47, 1], capybara: [.47, 1.05], dragon: [.48, 1], goose: [.50, .95] }; let scarfP = null; const scarfGeo = {};
 // v0.8: модели художника обновляются под тем же именем — версия в URL, чтобы кэш браузера/Pages не отдавал старые .glb
-function vu(u) { return u + '?v=0.9.0'; }
+function vu(u) { return u + '?v=0.9.1'; }
 function loadScarf() { return scarfP || (scarfP = getLoader().then(L => L.loadAsync(vu('models/art/slot_scarf.glb'))).then(g => { const root = g.scene; root.updateMatrixWorld(true); const ms = []; root.traverse(o => { if (o.isMesh) ms.push(o); }); return { root, ms }; })); }
 function scarfMesh(sc, petK, color) { let g = scarfGeo[color];
   if (!g) { for (const o of sc.ms) if (o.material.name === 'SlotColor') o.material.color = new THREE.Color(color); g = scarfGeo[color] = bakePetMeshes(sc.ms, new THREE.Matrix4().copy(sc.root.matrixWorld).invert()).geometry; }
@@ -513,12 +513,26 @@ function sessionStart(mode, players, extra = {}) {
   hostEvent('game_start', { ...sessInfo(), pet, seed: S.seed, night: S.night, ...(qaRun ? { qa: true } : {}), ...extra });
 }
 // конец игры: win — пережиты все 12 ночей; reason: fire_out | all_nights | connection_lost | restart | closed
-function sessionEnd(win, reason) {
+function sessionEnd(win, reason, extra = {}) {
   if (!sess || sess.over) return; sess.over = true; const r = (S && S.result) || {}, night = r.night || (S ? S.night : 0);
-  const data = { ...sessInfo(), win, reason, night, nights_survived: win ? night : Math.max(0, night - 1), duration_s: Math.round((performance.now() - sess.t0) / 1000), coins: (r.coins != null ? r.coins : S && S.coins) || 0 };
-  if (win) hostEvent('win', data); hostEvent('game_over', data);
+  const data = { ...sessInfo(), win, reason, night, nights_survived: win ? night : Math.max(0, night - 1), duration_s: Math.round((performance.now() - sess.t0) / 1000), coins: (r.coins != null ? r.coins : S && S.coins) || 0, ...extra };
+  if (sess.qa) data.qa = true; if (win) hostEvent('win', data); hostEvent('game_over', data);
 }
 addEventListener('pagehide', () => { if (sess && !sess.over && mode !== 'menu') sessionEnd(false, 'closed'); });
+// v0.9.1: тестовый крючок для стенда — __g.sessionEnd({ night, win, reason, coins }). Работает только с ?debug=1, иначе ничего не делает.
+// Завершает текущую игру как настоящую: экран итога + события win/game_over (в данных qa: true, чтобы хост мог отличить от игры).
+const END_REASONS = ['fire_out', 'all_nights', 'connection_lost', 'restart', 'closed'];
+function qaSessionEnd(o = {}) {
+  if (!DEBUG) { console.warn('99nights: __g.sessionEnd работает только с ?debug=1'); return false; }
+  if (!S || !sess || sess.over || mode === 'menu') return false;
+  const win = !!o.win, night = Math.max(1, Math.min(CFG.MVP_NIGHTS, Math.floor(+o.night) || (win ? CFG.MVP_NIGHTS : S.night)));
+  const reason = win ? 'all_nights' : END_REASONS.includes(o.reason) && o.reason !== 'all_nights' ? o.reason : 'fire_out';
+  const coins = o.coins != null ? Math.max(0, Math.floor(+o.coins) || 0) : S.coins;
+  if (COOP && COOP.active()) COOP.leave();
+  S.night = night; S.result = { win, night, stage: night > 6 ? 2 : 1, coins, mvpEnd: win }; sess.qa = true;
+  if (win) stageWin(); else if (reason === 'connection_lost') { sessionEnd(false, reason); showNet('lost'); } else gameOver(reason);
+  return true;
+}
 function startSolo(extra) {
   const seed = +Q.get('seed') || (1 + Math.floor(Math.random() * 99990)); let tutDone = false; try { tutDone = !!localStorage.getItem(TUT_KEY); } catch (_) {}
   const s = SIM.createState({ seed, timeScale: 1, mode: 'solo', nPlayers: 1 }); SIM.addPlayer(s, PID, pet); SIM.beginStage(s, 1, { firstEver: !tutDone });   // первый раз — костёр разжигаешь сам
@@ -742,6 +756,7 @@ function handleEvents() {
           hint(w.moths ? 'Мотыльки летят на свет и садятся на костёр' : w.rain ? 'Дождь — костёр тает быстрее, подкладывай чаще' : e.n === 3 ? 'Появился Лунный Лось. Он боится света — не ходи во тьму без фонарика' : e.n >= 3 ? 'Лось боится света. Клубочки задувают костёр' : 'Ночью силы тают вне круга света', e.n === 3 ? 4.5 : 3); }
         syncAudio(true); TUT.on && TUT.ev('night', e); break; }
       case 'dawn': { nodesChanged = true; TUT.on && TUT.ev('dawn', e); sfx.play('morning'); vfx.dawn(camera); syncAudio(true);
+        if (e.total != null) S.coins = e.total;   // кооп: монеты за игру приходят с событием (в снимке их нет) — QA8-02
         if (sess && !sess.over) hostEvent('dawn', { ...sessInfo(), night: e.n, coins: e.coins, total_coins: S.coins });
         if (!(S.result && S.result.mvpEnd)) toast('Ночь ' + e.n + ' пережита!', `<span class="coin">${IC.coin}</span>+${e.coins} монет${e.special ? ' · туман сошёл' : ''}`); break; }
       case 'stageWin': vfx.stageWin([0, 1.3, 0]); stageWin(); break;
@@ -928,20 +943,21 @@ function showNet(kind, info = {}) {
     lost: ['Связь потеряна', 'Комната закрыта или время на возврат вышло. Новую игру начни из меню Тапышей.'] }[kind] || ['', ''];
   if (info.msg) console.warn('net', kind, info.msg);   // техническая причина — только в консоль
   $('netT').textContent = T[0]; $('netS').textContent = T[1]; $('netOv').dataset.kind = kind;
-  $('bNetRetry').classList.toggle('hide', kind !== 'err'); $('bNetSolo').classList.toggle('hide', kind === 'wait');
+  $('bNetRetry').classList.toggle('hide', kind !== 'err');
+  $('bNetSolo').classList.toggle('hide', kind === 'wait' || kind === 'lost');   // ГД v0.6: после обрыва начатой игры — только из меню Тапышей; «Играть одному» — пока игра не началась
 }
 $('bNetRetry').onclick = () => { if (COOP) COOP.connect(); };
 $('bNetSolo').onclick = () => { if (COOP) COOP.leave(); startSolo({ fallback_from: PLAYERS }); };
 // поражение: костёр погас к рассвету. Соло — «Сыграть снова» (новый заход с ночи 1); кооп — новая игра из меню Тапышей
-function gameOver() { clearToasts(); $('hint').classList.add('hide');
+function gameOver(reason = 'fire_out') { clearToasts(); $('hint').classList.add('hide');
   mode = 'over'; input.hold = false; openCraft(false); const r = S.result || {}, n = r.night || S.night, solo = S.mode === 'solo';
   $('overT').textContent = 'Костёр погас';
   $('overS').innerHTML = `Ночь ${n} из ${CFG.MVP_NIGHTS} · пережито ночей: ${Math.max(0, n - 1)}<br><span class="coin">${IC.coin}</span> за игру: ${r.coins || 0}` + (solo ? '' : '<br>Новая игра — из меню Тапышей.');
-  $('bAgain').classList.toggle('hide', !solo); only('overOv'); sessionEnd(false, 'fire_out');
+  $('bAgain').classList.toggle('hide', !solo); only('overOv'); sessionEnd(false, reason);
 }
 // 6-я ночь позади — игра идёт дальше тем же лагерем (в коопе это делает сервер); после 12-й — победа
 function stageWin() { const r = S.result || {};
-  if (!r.mvpEnd) { if (S.mode === 'solo') SIM.continueNextStage(S); toast('Шесть ночей позади!', 'Лагерь и рюкзак с тобой · впереди ночи 7–12'); return; }
+  if (!r.mvpEnd) { if (S.mode === 'solo') { SIM.continueNextStage(S); toast('Шесть ночей позади!', 'Лагерь и рюкзак с тобой · впереди ночи 7–12'); } return; }   // кооп: тост — по сообщению 'stage' (coop.js)
   clearToasts(); $('hint').classList.add('hide'); mode = 'over'; input.hold = false; openCraft(false); sfx.play('win'); const solo = S.mode === 'solo';
   $('winT').textContent = 'Все ' + CFG.MVP_NIGHTS + ' ночей пережиты!';
   $('winS').innerHTML = `Утро после ${r.night}-й ночи, костёр горит.<br><span class="coin">${IC.coin}</span> за игру: ${r.coins || 0}` + (solo ? '' : '<br>Новая игра — из меню Тапышей.');
@@ -963,13 +979,14 @@ function loop() {
   fpsAcc += raw; fpsN++; if (fpsAcc >= .5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0;
     // v0.7: вниз быстрее, вверх осторожно (FPS > 55 восемь секунд → +0,1 до потолка). v0.9 (перф): порог «вниз» 30 → 40 FPS —
     //   на телефоне 30–40 FPS уже заметно дёргается; лучше чуть мягче картинка, но ровные кадры (пол — 0,75)
-    if (!NOADAPT && mode === 'play') { if (fps < 40) { lowT += .5; hiT = 0; } else { lowT = 0; hiT = fps > 55 ? hiT + .5 : 0; }
-      if (lowT >= 2 && pixelRatio > .75) { pixelRatio = Math.max(.75, pixelRatio - .2); renderer.setPixelRatio(pixelRatio); resize(); lowT = 0; }
+    // v0.9.1: при FPS < 25 разрешение снижается уже через 1 с и сразу на 0,3 (было: 2 с и 0,2) — от 1,35 до 0,75 за ~2 с, а не за ~6 с
+    if (!NOADAPT && mode === 'play') { if (fps < 40) { lowT += fps < 25 ? 1 : .5; hiT = 0; } else { lowT = 0; hiT = fps > 55 ? hiT + .5 : 0; }
+      if (lowT >= 2 && pixelRatio > .75) { pixelRatio = Math.max(.75, pixelRatio - (fps < 25 ? .3 : .2)); renderer.setPixelRatio(pixelRatio); resize(); lowT = 0; }
       if (hiT >= 8 && pixelRatio < PR_CAP) { pixelRatio = Math.min(PR_CAP, pixelRatio + .1); renderer.setPixelRatio(pixelRatio); resize(); hiT = 0; } }
     if (DEBUG) { const i = renderer.info.render; dbg.textContent = `FPS ${fps.toFixed(0)}  calls ${i.calls}  tris ${i.triangles}  px ${pixelRatio.toFixed(2)}  врагов ${S ? S.enemies.length : 0}  ×${FAST}`; } }
 }
 // API для тестов и отладки (только чтение/служебное)
-window.__g = { scene, input, SIM, get S() { return S; }, get mode() { return mode; }, send, startSolo, showNet, hostLog, PLAYERS, VERSION, sfx, vfx, fireFx, setMute, renderer, camera, cam, quality: QUALITY, assets: ASSET_STATE, occ: OCC, get coop() { return COOP; }, get PID() { return PID; },
+window.__g = { scene, input, SIM, get S() { return S; }, get mode() { return mode; }, send, startSolo, showNet, hostLog, sessionEnd: qaSessionEnd, PLAYERS, VERSION, sfx, vfx, fireFx, setMute, renderer, camera, cam, quality: QUALITY, assets: ASSET_STATE, occ: OCC, get coop() { return COOP; }, get PID() { return PID; },
   teleport: (x, z) => { const p = me(); p.x = x; p.z = z; const cp = Math.cos(cam.pitch); camera.position.set(x + Math.sin(cam.yaw) * cp * cam.dist, 1.1 + Math.sin(cam.pitch) * cam.dist, z + Math.cos(cam.yaw) * cp * cam.dist); cam.look.set(x, 1.1, z); },
   look: (yaw, pitch) => { cam.yaw = yaw; if (pitch) cam.pitch = pitch; dragT = performance.now(); },
   tut: TUT, fb: FB, ch: CH, IC, startQaNight, hintLog, toastTest: (a, b) => toast(a, b), hintTest: t => hint(t, 3), hintP: (t, d, w, pr, ok) => hint(t, d, w, pr, ok), hintPump, get hintQ() { return hintQ; }, floats, floatText, stats: () => ({ fps: Math.round(fps), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, px: pixelRatio }), get target() { return target; }, ready: false };
@@ -1004,7 +1021,7 @@ const API = { get S() { return S; }, setS: v => { S = v; }, get PID() { return P
   initWorld, startPlay, only, toast, hint, showNet, idle, handleEvents, syncNodes, syncBuilds, sessionStart, sessionEnd, clearToasts, PLAYERS, PV, scene, camera, THREE, sfx, IC, me, input, setPause };
 (async () => {
   idle(); only('loading'); loop();
-  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.9.0') : null;
+  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.9.1') : null;
   const assetsP = loadStaticAssets().catch(e => console.warn('assets', e.message));
   try { await Promise.race([loadPet(pet), new Promise(r => setTimeout(r, 6000))]); } catch (e) { console.warn('pet', e.message); }
   await Promise.race([assetsP, new Promise(r => setTimeout(r, 8000))]); prewarm(); $('loading').classList.add('hide'); window.__g.ready = true;

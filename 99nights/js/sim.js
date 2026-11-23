@@ -446,8 +446,8 @@ function dawn(s) {
   markDirty(s);
   if (n >= STAGES[s.stage - 1].to) {   // победа этапа: к утру после последней ночи костёр горит
     s.coins += 100; s.result = { win: true, stage: s.stage, night: n, coins: s.coins, mvpEnd: s.stage >= CFG.MVP_STAGES };
-    ev(s, { t: 'dawn', n, coins, special: wasSpecial, nodes: true }); ev(s, { t: 'stageWin', stage: s.stage, coins: s.coins }); return;
+    ev(s, { t: 'dawn', n, coins, total: s.coins, special: wasSpecial, nodes: true }); ev(s, { t: 'stageWin', stage: s.stage, coins: s.coins }); return;
   }
   s.phase = 'day'; s.t = 0; s.dawnFlag = true; s.night = n + 1;
-  ev(s, { t: 'dawn', n, coins, special: wasSpecial, nodes: true });
+  ev(s, { t: 'dawn', n, coins, total: s.coins, special: wasSpecial, nodes: true });   // v0.9.1: total — монеты за игру (с бонусом +100 после ночей 6 и 12), для хоста в коопе (QA8-02)
 }
