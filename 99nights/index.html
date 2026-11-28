@@ -43,9 +43,9 @@ body.isnight #tbar i{background:linear-gradient(90deg,#8aa0ff,#5b6fe0)}
 #store{font-size:12px;font-weight:800;color:#6b7590;margin:-4px 4px 10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 #store i{font-style:normal;display:inline-flex;align-items:center;gap:2px;background:#f5f8fd;border-radius:10px;padding:2px 7px 2px 3px}
 #store svg{width:18px;height:18px}
-#sleepCard{position:absolute;left:50%;top:36%;transform:translate(-50%,0);padding:14px 22px;text-align:center;pointer-events:none;z-index:5;display:flex;align-items:center;gap:10px}
+#sleepCard{position:absolute;left:50%;top:36%;transform:translate(-50%,0);width:max-content;max-width:calc(100vw - 24px);padding:14px 22px;text-align:center;pointer-events:none;z-index:5;display:flex;align-items:center;gap:10px;white-space:nowrap}
 #sleepCard .zz{font-size:30px;animation:lowIco 2s ease-in-out infinite}
-#sleepCard b{display:block;font-size:19px;font-weight:900}
+#sleepCard b{display:block;font-size:19px;font-weight:900;white-space:nowrap}
 #sleepCard small{display:block;font-size:13px;font-weight:800;color:#7a849d;margin-top:4px}
 .chip.bag{font-size:13px;min-width:0}
 .chip.bag.full{background:#fff1f1;color:#d93c55}
@@ -145,12 +145,12 @@ body.isnight #tut.warn{background:#fff1f1}
 .chRow{display:flex;gap:6px}
 .big:disabled{background:#d5dbe6;box-shadow:0 5px 0 #bcc4d3;color:#fff}
 .ov h1.win{font-size:46px}
-#tut{position:absolute;left:calc(10px + var(--sl));top:calc(10px + var(--st) + 140px);transition:opacity .22s ease,visibility 0s;width:max-content;max-width:min(calc(100vw - 150px),260px);padding:9px 16px;pointer-events:none;border:2px solid #dfe6f4}
+#tut{position:absolute;left:calc(10px + var(--sl));top:calc(10px + var(--st) + 140px);transition:opacity .22s ease,visibility 0s;width:max-content;max-width:min(calc(100vw - 80px - var(--sl)),260px);padding:9px 16px;pointer-events:none;border:2px solid #dfe6f4;white-space:nowrap}
 /* v0.10.5: строка цели — единственный слот текста (диспетчер MSG): 2–4 слова, смена — плавно через прозрачность */
 #tut.fade{opacity:0}#tut.off{opacity:0;visibility:hidden;transition:opacity .22s ease,visibility 0s .22s}
-#tut b{display:block;font-size:17px;font-weight:900;line-height:1.2;color:#33405a}
+#tut b{display:block;font-size:17px;font-weight:900;line-height:1.2;color:#33405a;white-space:nowrap}
 #tut.warn{background:#fff1f1;border-color:#ffb3bd}#tut.warn b{color:#d93c55}
-.cnt{display:inline-flex;align-items:center;gap:3px;margin-left:6px;color:#8a5a14}.cnt svg{width:20px;height:20px}
+.cnt{display:inline-flex;align-items:center;gap:3px;margin-left:6px;color:#8a5a14;white-space:nowrap}.cnt svg{width:20px;height:20px}
 #tutLbl{position:absolute;left:0;top:0;padding:8px 14px;font-weight:900;font-size:16px;color:#33405a;white-space:nowrap;pointer-events:none;border:2px solid #ffd23c;transition:opacity .22s ease;will-change:transform;z-index:4}
 #tutLbl.off{opacity:0;visibility:hidden}
 #tutLbl.dn::after,#tutLbl.lf::after{content:"";position:absolute;width:0;height:0;border:9px solid transparent}
@@ -159,6 +159,8 @@ body.isnight #tut.warn{background:#fff1f1}
 @keyframes bobY{50%{transform:translateY(5px)}}@keyframes bobX{50%{transform:translateX(5px)}}
 #eArrow{position:absolute;left:0;top:0;width:44px;height:44px;pointer-events:none;will-change:transform;filter:drop-shadow(0 2px 4px rgba(120,0,20,.4));opacity:.92;z-index:4}
 #eArrow svg{width:44px;height:44px;display:block;animation:arrowSoft 1.2s ease-in-out infinite}@keyframes arrowSoft{50%{opacity:.6}}
+#tArrow{position:absolute;left:0;top:0;width:44px;height:44px;pointer-events:none;will-change:transform;filter:drop-shadow(0 2px 4px rgba(80,50,0,.35));opacity:.95;z-index:4}
+#tArrow svg{width:44px;height:44px;display:block;animation:arrowSoft 1.2s ease-in-out infinite}
 .beat{animation:beat 1.4s ease-in-out infinite}
 @keyframes beat{0%,100%{filter:brightness(1);box-shadow:0 5px 0 rgba(60,80,130,.18),0 8px 18px rgba(40,60,110,.18),0 0 0 0 rgba(255,217,106,0)}50%{filter:brightness(1.1);box-shadow:0 5px 0 rgba(60,80,130,.18),0 8px 18px rgba(40,60,110,.18),0 0 16px 6px rgba(255,217,106,.6)}}   /* мягкое свечение без изменения размера кнопки */
 .btn .bdg{position:absolute;right:-2px;top:-2px;background:#ff4d62;color:#fff;font-style:normal;font-size:14px;border-radius:11px;min-width:22px;height:22px;line-height:22px;text-align:center;box-shadow:0 2px 4px rgba(120,0,20,.3)}
@@ -174,8 +176,9 @@ body.isnight #tut.warn{background:#fff1f1}
 .rcMore{display:block;width:100%;border:0;border-radius:14px;padding:10px;margin:2px 0 8px;font:inherit;font-weight:900;font-size:13px;background:#eef2f9;color:#5b6588}
 #tutSkip{pointer-events:auto;border:0;border-radius:12px;padding:8px 10px;min-height:44px;font:inherit;font-weight:900;font-size:12px;background:#eef2f9;color:#6b7590;flex:none}
 @media (max-height:760px){
-  #tut,#toast{left:calc(66px + var(--sl))}
-  #tut{max-width:min(calc(100vw - 150px),230px)}
+  #tut,#toast{left:calc(10px + var(--sl))}
+  #tut{max-width:min(calc(100vw - 24px - var(--sl)),260px)}
+  #tut b{font-size:15px}
   #toast{font-size:16px;padding:8px 12px;left:calc(10px + var(--sl));max-width:calc(100vw - 112px - var(--sl) - var(--sr))}   /* баннер одной строкой — короткий, слева у края: не доходит до фишек рюкзака */
 }
 .fly{position:absolute;left:0;top:0;width:28px;height:28px;pointer-events:none;will-change:transform;filter:drop-shadow(0 2px 2px rgba(40,60,110,.35));z-index:4}
@@ -203,6 +206,7 @@ body.isnight #tut.warn{background:#fff1f1}
   <div id="tut" class="card off"><b id="tutT"></b></div>
   <div id="tutLbl" class="card off wd"></div>
   <div id="eArrow" class="hide" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M20 4 L36 34 L20 27 L4 34 Z" fill="#ff4d62" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg></div>
+  <div id="tArrow" class="hide" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M20 4 L36 34 L20 27 L4 34 Z" fill="#ffd23c" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg></div>
   <div id="toast" class="card"></div>
   <div id="joy"><div id="jbase"><div id="jknob"></div></div></div>
   <div id="acts">
@@ -233,6 +237,6 @@ body.isnight #tut.warn{background:#fff1f1}
 </div>
 <div id="rot">Поверни телефон вертикально</div>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/game.js?v=0.10.5"></script>
+<script type="module" src="./js/game.js?v=0.10.6"></script>
 </body>
 </html>

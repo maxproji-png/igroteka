@@ -3,8 +3,8 @@
 // Сервер авторитарен (тот же sim.js). Клиент шлёт команды; свой питомец — предсказание (SIM.moveP) с мягкой коррекцией,
 // чужие питомцы и враги — интерполяция по буферу снимков (~120 мс назад). Мир (узлы, сундук, постройки, рюкзаки) — сообщением 'world'.
 // v0.8.2: компактный дельта-протокол (js/netproto.js): snap/world несут только изменения; полное состояние — 'start'/'resync'.
-import * as SIM from './sim.js?v=0.10.5';
-import * as NP from './netproto.js?v=0.10.5';
+import * as SIM from './sim.js?v=0.10.6';
+import * as NP from './netproto.js?v=0.10.6';
 const { PETS, STAGES } = SIM;
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -65,10 +65,10 @@ export function initCoop(G, url, players) {
     if (cont && G.S && G.S.ev.length) G.handleEvents();   // QA8-01: в том же тике сервер прислал 'ev' (рассвет ночи 6, stageWin) и 'stage' — разбираем их до замены мира
     const s = SIM.deserialize(snap); G.setPID(st.room.sessionId); G.initWorld(s); s.timeScale = 1; st.snaps = []; st.enemies.clear(); st.nodeMap = new Map(s.nodes.map(n => [n.id, n])); st.cur = NP.makeCur(s);
     for (const e of s.enemies) st.enemies.set(e.id, e);
-    const keepBn = cont ? G.msg.banner : null;   // баннер утра («Ночь 6 пережита +25») переживает пересборку мира
-    st.active = true; G.startPlay(); if (keepBn) G.msg.banner = keepBn; hud(true); for (const [, t] of st.tags) t.parent && t.parent.remove(t); st.tags.clear();
+    const keepBn = cont ? G.msg.banner : null, keepBq = cont && G.msg.bnQ ? G.msg.bnQ.slice() : null;   // баннеры утра переживают пересборку мира
+    st.active = true; G.startPlay(); if (keepBn) G.msg.banner = keepBn; if (keepBq) G.msg.bnQ = keepBq; hud(true); for (const [, t] of st.tags) t.parent && t.parent.remove(t); st.tags.clear();
     const n = Object.keys(s.players).length;
-    if (cont) { /* v0.10.5: баннер утра уже сказал «Ночь 6 пережита» — второго текста нет */ }
+    if (cont) { /* v0.10.6: очередь баннеров («Ночь 6 пережита», затем «Этап пройден +100») уже собрана в handleEvents */ }
     else if (!st.started) { G.clearToasts(); }
     if (!st.started) { st.started = true; G.sessionStart('coop', n, { room: match || (st.lobby && st.lobby.code) || '' }); }
   }
