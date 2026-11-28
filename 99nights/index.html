@@ -68,12 +68,6 @@ body.isnight #tbar i{background:linear-gradient(90deg,#8aa0ff,#5b6fe0)}
 #toast small{display:block;font-size:14px;font-weight:800;color:#7a849d;margin-top:4px}
 #toast.on{opacity:1;transform:translate(-50%,0) scale(1)}
 @media (max-height:700px){#hint{top:max(calc(262px + var(--st)),var(--tutB,0px))}#toast{top:max(calc(max(calc(262px + var(--st)),var(--tutB,0px)) + 60px),var(--hintB,0px));font-size:21px;padding:12px 20px}}
-/* QA11-06: на 360×740 сам сундук попадает в полосу центр-#hint/#tut — цель уже слева и уже, подсказка справа у HUD, не в колонке сундука */
-@media (max-height:760px){
-  #tut{width:min(48vw,190px)}
-  #hint{left:auto;right:calc(10px + var(--sr));transform:none;top:calc(12px + var(--st));max-width:min(46vw,170px);text-align:right;width:auto}
-  #toast{top:max(calc(200px + var(--st) + 80px),var(--hintB,0px),var(--tutB,0px))}
-}
 body.isnight #hint,body.isnight #tut,body.isnight #toast{background:rgba(255,255,255,.95);box-shadow:0 0 0 2px rgba(255,255,255,.55),0 6px 18px rgba(10,20,60,.35)}
 body.isnight #hint.warn{background:#fff1f1}
 #joy{position:absolute;left:0;bottom:0;width:calc(50% - 24px);height:46%;touch-action:none}
@@ -170,6 +164,12 @@ body.isnight #hint.warn{background:#fff1f1}
 .rcTag{flex-basis:100%;font-size:10px;font-weight:900;color:#d99a1a;text-transform:uppercase;letter-spacing:.3px;margin:-2px 0 0 2px}
 .rcMore{display:block;width:100%;border:0;border-radius:14px;padding:10px;margin:2px 0 8px;font:inherit;font-weight:900;font-size:13px;background:#eef2f9;color:#5b6588}
 #tutSkip{pointer-events:auto;border:0;border-radius:12px;padding:8px 10px;min-height:44px;font:inherit;font-weight:900;font-size:12px;background:#eef2f9;color:#6b7590;flex:none}
+/* v0.10.4 QA12-01/02: этот блок — после правил #tut/#hint, иначе width не действует. Подсказка справа под #inv и строкой цели (не в углу HUD и не на сундуке); цель чуть правее сундука. */
+@media (max-height:760px){
+  #tut{width:min(calc(100vw - 146px),220px);left:calc(66px + var(--sl))}
+  #hint{left:auto;right:calc(10px + var(--sr));transform:none;top:max(var(--invB, 264px), var(--tutB, 0px));max-width:min(62vw,230px);text-align:right;width:auto;padding:7px 12px}
+  #toast{top:max(calc(200px + var(--st) + 80px),var(--hintB,0px),var(--tutB,0px));font-size:20px;padding:10px 18px}
+}
 .fly{position:absolute;left:0;top:0;width:28px;height:28px;pointer-events:none;will-change:transform;filter:drop-shadow(0 2px 2px rgba(40,60,110,.35));z-index:4}
 .fly svg{width:28px;height:28px}
 #rot{display:none}
@@ -224,6 +224,6 @@ body.isnight #hint.warn{background:#fff1f1}
 </div>
 <div id="rot">Поверни телефон вертикально</div>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/game.js?v=0.10.3"></script>
+<script type="module" src="./js/game.js?v=0.10.4"></script>
 </body>
 </html>

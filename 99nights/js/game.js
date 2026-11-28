@@ -2,10 +2,10 @@
 //   число игроков приходит из меню Тапышей (?players=1|2|4), итог игры уходит хосту событиями (см. EMBED.md).
 // Вся игровая логика — в js/sim.js (чистое сериализуемое состояние + команды), клиент её только рисует.
 import * as THREE from 'three';
-import { ASSETS, PET_MODELS } from './assets.js?v=0.10.3';
-import * as SIM from './sim.js?v=0.10.3';
-import { GameSfx } from './sfx.js?v=0.10.3';
-import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.10.3';
+import { ASSETS, PET_MODELS } from './assets.js?v=0.10.4';
+import * as SIM from './sim.js?v=0.10.4';
+import { GameSfx } from './sfx.js?v=0.10.4';
+import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.10.4';
 const { CFG, PETS, RECIPES, STAGES } = SIM;
 
 // ---------- параметры ----------
@@ -17,7 +17,7 @@ const DEBUG = Q.get('debug') === '1';
 const NOADAPT = Q.has('noadapt');
 // QA-флаг (только вместе с ?debug=1): night=N — сразу соло в ночь N (1–12) со стартовым набором этой части игры
 const QA_NIGHT = DEBUG && Q.has('night') ? Math.max(1, Math.min(12, Math.floor(+Q.get('night')) || 1)) : 0;
-const VERSION = '0.10.3';
+const VERSION = '0.10.4';
 // v0.9 (решение владельца): игра на 1, 2 или 4 игроков; число — из меню Тапышей: ?players=1|2|4, нет или другое значение → 1. Трёх нет.
 const PLAYERS = ['1', '2', '4'].includes(Q.get('players')) ? +Q.get('players') : 1;
 const TUT_KEY = '99n_tut', MUTE_KEY = '99n_mute'; let PID = 'p1';   // в localStorage — только «обучение пройдено» и звук; прогресса ночей нет
@@ -84,7 +84,7 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x8fd3ff, 24, 62);
 scene.background = new THREE.Color(0x8fd3ff);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 90);
-function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 70 : 55; camera.updateProjectionMatrix(); }
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 70 : 55; camera.updateProjectionMatrix(); if (typeof invSlot === 'function') invSlot(); }
 addEventListener('resize', resize); resize();
 
 const hemi = new THREE.HemisphereLight(0xdff2ff, 0x7fbf5a, 2.2); scene.add(hemi);
@@ -415,7 +415,7 @@ let ZZ_TEX = null, BEAM = null;
 // SlotAccent (узелок) не трогаем; геометрия запекается с цветами вершин один раз на цвет, материал — общий питомцев (ночная обводка). +1 draw call на питомца.
 const SCARF_AT = { raccoon: [.47, 1], capybara: [.47, 1.05], dragon: [.48, 1], goose: [.50, .95] }; let scarfP = null; const scarfGeo = {};
 // v0.8: модели художника обновляются под тем же именем — версия в URL, чтобы кэш браузера/Pages не отдавал старые .glb
-function vu(u) { return u + '?v=0.10.3'; }
+function vu(u) { return u + '?v=0.10.4'; }
 function loadScarf() { return scarfP || (scarfP = getLoader().then(L => L.loadAsync(vu('models/art/slot_scarf.glb'))).then(g => { const root = g.scene; root.updateMatrixWorld(true); const ms = []; root.traverse(o => { if (o.isMesh) ms.push(o); }); return { root, ms }; })); }
 function scarfMesh(sc, petK, color) { let g = scarfGeo[color];
   if (!g) { for (const o of sc.ms) if (o.material.name === 'SlotColor') o.material.color = new THREE.Color(color); g = scarfGeo[color] = bakePetMeshes(sc.ms, new THREE.Matrix4().copy(sc.root.matrixWorld).invert()).geometry; }
@@ -604,6 +604,8 @@ ico($('icHp'), 'bolt'); ico($('icHu'), 'food'); ico($('icFu'), 'fire'); ico($('p
 ico($('bCraft').querySelector('.ico'), 'bench'); ico($('bTorch').querySelector('.ico'), 'flash'); ico($('bEat').querySelector('.ico'), 'berry'); ico($('bAct').querySelector('.ico'), 'hand');
 const INV = [['stick', 'Ветки'], ['stone', 'Камешки'], ['berry', 'Ягоды'], ['cloth', 'Лоскутки']];
 $('inv').innerHTML = INV.map(([k, n]) => `<div class="chip card" id="iv_${k}" title="${n}">${IC[k]}<b>0</b></div>`).join('') + `<div class="chip card bag" id="iv_bag">${IC.bag}<b>0/8</b></div>`;
+function invSlot() { const el = $('inv'); if (!el) return; document.body.style.setProperty('--invB', (el.getBoundingClientRect().bottom + 8) + 'px'); }
+invSlot();
 const lastInv = {};
 function bump(k) { const el = $('iv_' + k); el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
 const fmt = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -640,7 +642,7 @@ const HINT_HOLD = 2000, hintQ = []; let hintCur = { prio: 0, at: 0, t: '', dur: 
 const hintLog = []; let hintT = 0; function hint(t, dur = 2.2, warn = false, prio = 0, ok = null) { const now = performance.now(), held = hintT > 0 && hintCur.prio >= 1 && hintCur.prio < 3 && now - hintCur.at < HINT_HOLD;
   if (held && t !== hintCur.t) { if (prio <= hintCur.prio) { if (!hintQ.some(q => q.t === t)) hintQ.push({ t, dur, warn, prio, ok, at: now }); return false; }
     if ((hintCur.prio === 1 || prio === 3) && !hintQ.some(q => q.t === hintCur.t)) hintQ.push({ ...hintCur, at: now }); }
-  hintLog.push(t); if (hintLog.length > 40) hintLog.shift(); const el = $('hint'); el.classList.remove('fade'); el.textContent = t; el.classList.remove('hide'); el.classList.toggle('warn', warn); hintT = dur; hintCur = { prio, at: now, t, dur, warn, ok }; hintSlot(); return true; }
+  hintLog.push(t); if (hintLog.length > 40) hintLog.shift(); for (let i = hintQ.length - 1; i >= 0; i--) if (hintQ[i].t === t) hintQ.splice(i, 1); const el = $('hint'); el.classList.remove('fade'); el.textContent = t; el.classList.remove('hide'); el.classList.toggle('warn', warn); hintT = dur; hintCur = { prio, at: now, t, dur, warn, ok }; hintSlot(); requestAnimationFrame(() => { hintSlot(); requestAnimationFrame(hintSlot); }); return true; }
 function hintFade(t, dur = 2.2, warn = false, prio = 0, ok = null) {
   const el = $('hint');
   if (!el.classList.contains('hide') && el.textContent && el.textContent !== t) {
@@ -696,11 +698,11 @@ tutArrow.renderOrder = 5; tutArrow.visible = false; scene.add(tutArrow);
 // v0.8: подсказка и тост встают сразу под строкой цели (её высота 1–3 строки)
 function tutSlot() { const el = $('tut'), on = !el.classList.contains('hide'); document.body.style.setProperty('--tutB', on ? (el.offsetTop + el.offsetHeight + 8) + 'px' : '0px'); hintSlot(); }
 // v0.8 (QA2-01): тост — всегда ниже фактического низа подсказки (она бывает в 2–3 строки), а не на фиксированные +66 px
-function hintSlot() { const h = $('hint'), on = !h.classList.contains('hide') && h.textContent; document.body.style.setProperty('--hintB', on ? (h.offsetTop + h.offsetHeight + 8) + 'px' : '0px'); }
-const CRAFT_NEW = { shown: false, done: false, skipped: false };   // «Новое: на верстаке…» — один раз днём после обучения, или в начале дня 2 если обучение пропущено
+function hintSlot() { const h = $('hint'), on = !h.classList.contains('hide') && h.textContent; document.body.style.setProperty('--hintB', on ? (h.getBoundingClientRect().bottom + 8) + 'px' : '0px'); }
+const CRAFT_NEW = { shown: false, done: false, skipped: false, afterTut: false, waitDay2: false };   // один раз за игру и только днём: сразу после обучения в этой игре, иначе в начале дня 2 (в т.ч. если обучение проходили раньше)
 const TUT = { on: false, i: 0, got: 0, log: [],
-  start(firstLit) { this.on = true; this.i = firstLit ? 1 : 0; this.got = 0; this.log = [TUT_STEPS[this.i].id]; document.body.classList.add('tut'); GOAL.cur = ''; updGoal(true); if (S && mode === 'play') { updCraftBtn.sig = ''; updCraftBtn.t = 0; updCraftBtn(); } },
-  stop(done, skipped) { if (!this.on) return; this.on = false; tutArrow.visible = false; document.body.classList.remove('tut'); GOAL.cur = ''; if (mode === 'play') updGoal(true); if (done) { try { localStorage.setItem(TUT_KEY, '1'); } catch (_) {} if (skipped) CRAFT_NEW.skipped = true; else CRAFT_NEW.done = true; } },
+  start(firstLit) { this.on = true; this.i = firstLit ? 1 : 0; this.got = 0; this.log = [TUT_STEPS[this.i].id]; CRAFT_NEW.waitDay2 = false; CRAFT_NEW.afterTut = false; document.body.classList.add('tut'); GOAL.cur = ''; updGoal(true); if (S && mode === 'play') { updCraftBtn.sig = ''; updCraftBtn.t = 0; updCraftBtn(); } },
+  stop(done, skipped) { if (!this.on) return; this.on = false; tutArrow.visible = false; document.body.classList.remove('tut'); GOAL.cur = ''; if (mode === 'play') updGoal(true); if (done) { try { localStorage.setItem(TUT_KEY, '1'); } catch (_) {} CRAFT_NEW.afterTut = true; CRAFT_NEW.waitDay2 = false; if (skipped) CRAFT_NEW.skipped = true; else CRAFT_NEW.done = true; } },
   go(id) { const k = TUT_STEPS.findIndex(q => q.id === id); if (k > this.i) { this.i = k; this.log.push(id); updGoal(true); } },
   show() { GOAL.cur = ''; updGoal(true); },   // перерисовать строку (тесты ставят шаг напрямую)
   ev(t, e) { if (!this.on) return; const id = (TUT_STEPS[this.i] || TUT_STEPS[TUT_STEPS.length - 1]).id;
@@ -1035,7 +1037,7 @@ function maybePulseAct() {
 }
 function maybeCraftNew() {
   if (CRAFT_NEW.shown || !S || mode !== 'play' || TUT.on || S.phase !== 'day') return;
-  if (!(CRAFT_NEW.done || (CRAFT_NEW.skipped && S.night >= 2))) return;
+  if (!(CRAFT_NEW.afterTut || (CRAFT_NEW.waitDay2 && S.night >= 2))) return;
   if (!hint('Новое: на верстаке можно сделать «Фонарик»', 2.8)) return;   // если держится «Костёр слабеет» — повторим кадром позже, чтобы не поставить shown впустую
   CRAFT_NEW.shown = true;
 }
@@ -1069,7 +1071,7 @@ const UIK = { bAgain: 'start', bAgain2: 'start', bRestart: 'start', bNetSolo: 's
 document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled || b.closest('#acts')) return; sfx.play('ui', { kind: UIK[b.id] || 'click' }); }, true);
 function startPlay() { goalReset(); mode = 'play'; acc = 0; only(null); $('hud').classList.remove('hide'); actShown = ''; lastMove = ''; updHUD.wsig = ''; updHUD(); joyHome(); const p = me(); cam.yaw = 0; camera.position.set(p.x, 6, p.z + 7); cam.look.set(p.x, 1.1, p.z); clock.getDelta(); syncAudio(true); }
 function setPause(on) { if (on && mode !== 'play') return; if (!on && mode !== 'pause') return; if (on) inputReset(); mode = on ? 'pause' : 'play'; $('pauseOv').classList.toggle('hide', !on); const solo = !!S && S.mode === 'solo'; $('bTutAgain').classList.toggle('hide', !solo); $('bRestart').classList.toggle('hide', !solo); input.hold = false; if (!on) clock.getDelta(); }
-function goalReset() { Object.assign(GOAL, { cur: '', key: '', fed: 0, dayKey: '', dawnAt: 0, t: 0 }); for (const k in WOKE) delete WOKE[k]; updStars.n = undefined; $('bEat')._sl = $('bCraft')._sl = undefined; updCraftBtn.sig = ''; updCraftBtn.t = 0; craftMore = false; chestLockHint = false; chestLockPopped = false; setLockOpacity(0); chestLock.visible = false; if (chestLockMixer) chestLockMixer.stopAllAction(); CRAFT_NEW.shown = CRAFT_NEW.done = CRAFT_NEW.skipped = false; actPulsed = false; $('bAct').classList.remove('pulse'); CH.fuelNTxt = ''; }
+function goalReset() { Object.assign(GOAL, { cur: '', key: '', fed: 0, dayKey: '', dawnAt: 0, t: 0 }); for (const k in WOKE) delete WOKE[k]; updStars.n = undefined; $('bEat')._sl = $('bCraft')._sl = undefined; updCraftBtn.sig = ''; updCraftBtn.t = 0; craftMore = false; chestLockHint = false; chestLockPopped = false; setLockOpacity(0); chestLock.visible = false; if (chestLockMixer) chestLockMixer.stopAllAction(); CRAFT_NEW.shown = CRAFT_NEW.done = CRAFT_NEW.skipped = CRAFT_NEW.afterTut = false; CRAFT_NEW.waitDay2 = true; actPulsed = false; $('bAct').classList.remove('pulse'); CH.fuelNTxt = ''; }
 function idle() { TUT.stop(false); mode = 'menu'; openCraft(false); $('hud').classList.add('hide'); if (S) { S.enemies = []; for (const [, v] of EV) dropEnemyView(v); EV.clear(); } }
 // экран сети: kind = nosrv (нет ?server=) | wait (ждём игроков) | lost (связь потеряна) | err (сервер не ответил). Тексты — по-русски.
 function showNet(kind, info = {}) {
@@ -1167,7 +1169,7 @@ const API = { get S() { return S; }, setS: v => { S = v; }, get PID() { return P
   initWorld, startPlay, only, toast, hint, showNet, idle, handleEvents, syncNodes, syncBuilds, sessionStart, sessionEnd, clearToasts, PLAYERS, PV, scene, camera, THREE, sfx, IC, me, input, setPause };
 (async () => {
   idle(); only('loading'); loop();
-  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.10.3') : null;
+  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.10.4') : null;
   const assetsP = loadStaticAssets().catch(e => console.warn('assets', e.message));
   try { await Promise.race([loadPet(pet), new Promise(r => setTimeout(r, 6000))]); } catch (e) { console.warn('pet', e.message); }
   await Promise.race([assetsP, new Promise(r => setTimeout(r, 8000))]); prewarm(); $('loading').classList.add('hide'); window.__g.ready = true;
