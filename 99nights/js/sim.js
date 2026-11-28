@@ -348,7 +348,8 @@ function stepPlayer(s, p, dt, g, LR, OR, night) {
   autoDrop(s, p, dt);
 }
 // v0.10 (упрощение, шаг 1 «Ясность», п. 3.4): автосдача без нажатия «Действие».
-//   У горящего костра (тот же радиус 2,9 м, что у кнопки) ветки из РЮКЗАКА сами идут в огонь по одной, пока он не полон (§15.1: лишняя не тратится).
+//   v0.10.2 (решение ГД, §25): ДНЁМ у горящего костра (радиус 2,9 м) ветки из РЮКЗАКА сами идут в огонь по одной, пока он не полон (§15.1: лишняя не тратится).
+//   НОЧЬЮ автосдачи в костёр нет — только кнопка «В костёр». Одинаково в соло и коопе.
 //   Ветки из сундука сами не берутся (их берегут на крафт), погасший костёр сам не разжигается — «Разжечь» по-прежнему кнопкой.
 //   У сундука сами кладутся камешки и лоскутки (ветки — запас на ночь: ночью сундук закрыт, §17).
 //   Ягоды сами не сдаются никогда — еда в дороге (решение ГД, v0.10.1), даже если рюкзак полон.
@@ -357,7 +358,7 @@ function stepPlayer(s, p, dt, g, LR, OR, night) {
 function autoDrop(s, p, dt) {
   if (s.phase === 'lobby' || s.result) return;
   if ((p.ad = (p.ad || 0) - dt) > 0) return;
-  if (hyp(p.x, p.z) < 2.9 && s.fire.fuel > 0 && (p.inv.stick || 0) > 0 && !fireFull(s)) {
+  if (s.phase === 'day' && hyp(p.x, p.z) < 2.9 && s.fire.fuel > 0 && (p.inv.stick || 0) > 0 && !fireFull(s)) {
     const was = s.fire.fuel; p.inv.stick--; s.fire.fuel = Math.min(fireMax(s), s.fire.fuel + CFG.FUEL_STICK); p.ad = CFG.AUTO_FEED_T;
     return ev(s, { t: 'fuel', pid: p.id, n: Math.round(s.fire.fuel - was), relit: false, sticks: 1, fromChest: 0, auto: 1 });
   }
