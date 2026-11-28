@@ -42,7 +42,7 @@ body.isnight #tbar i{background:linear-gradient(90deg,#8aa0ff,#5b6fe0)}
 #store{font-size:12px;font-weight:800;color:#6b7590;margin:-4px 4px 10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 #store i{font-style:normal;display:inline-flex;align-items:center;gap:2px;background:#f5f8fd;border-radius:10px;padding:2px 7px 2px 3px}
 #store svg{width:18px;height:18px}
-#sleepCard{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);padding:16px 22px;text-align:center;pointer-events:none}
+#sleepCard{position:absolute;left:50%;top:max(var(--tutB, 0px), 36%);transform:translate(-50%,0);padding:16px 22px;text-align:center;pointer-events:none;z-index:5}
 #sleepCard b{display:block;font-size:19px;font-weight:900}
 #sleepCard small{display:block;font-size:13px;font-weight:800;color:#7a849d;margin-top:4px}
 .chip.bag{font-size:13px;min-width:0}
@@ -61,12 +61,19 @@ body.isnight #tbar i{background:linear-gradient(90deg,#8aa0ff,#5b6fe0)}
 @keyframes bump{40%{transform:scale(1.18)}}
 /* v0.8: три слота сверху вниз — карточка обучения (слева, 184 px, мимо фишек рюкзака), подсказка (286 px), тост (352 px) */
 #hint{position:absolute;left:50%;top:max(calc(286px + var(--st)),var(--tutB,0px));transform:translateX(-50%);padding:9px 16px;font-weight:800;font-size:14px;line-height:1.25;text-align:center;width:max-content;max-width:min(92vw,360px);pointer-events:none;transition:opacity .3s}
+#hint.fade{opacity:0}
 #hint.warn{background:#fff1f1;color:#d93c55}
 #hint.hide{opacity:0}
 #toast{position:absolute;left:50%;top:max(calc(max(calc(286px + var(--st)),var(--tutB,0px)) + 66px),var(--hintB,0px));transform:translate(-50%,0) scale(.9);transform-origin:50% 0;padding:16px 24px;text-align:center;font-weight:900;font-size:24px;opacity:0;transition:all .35s;pointer-events:none;width:max-content;max-width:86vw;line-height:1.15}
 #toast small{display:block;font-size:14px;font-weight:800;color:#7a849d;margin-top:4px}
 #toast.on{opacity:1;transform:translate(-50%,0) scale(1)}
 @media (max-height:700px){#hint{top:max(calc(262px + var(--st)),var(--tutB,0px))}#toast{top:max(calc(max(calc(262px + var(--st)),var(--tutB,0px)) + 60px),var(--hintB,0px));font-size:21px;padding:12px 20px}}
+/* QA11-06: на 360×740 сам сундук попадает в полосу центр-#hint/#tut — цель уже слева и уже, подсказка справа у HUD, не в колонке сундука */
+@media (max-height:760px){
+  #tut{width:min(48vw,190px)}
+  #hint{left:auto;right:calc(10px + var(--sr));transform:none;top:calc(12px + var(--st));max-width:min(46vw,170px);text-align:right;width:auto}
+  #toast{top:max(calc(200px + var(--st) + 80px),var(--hintB,0px),var(--tutB,0px))}
+}
 body.isnight #hint,body.isnight #tut,body.isnight #toast{background:rgba(255,255,255,.95);box-shadow:0 0 0 2px rgba(255,255,255,.55),0 6px 18px rgba(10,20,60,.35)}
 body.isnight #hint.warn{background:#fff1f1}
 #joy{position:absolute;left:0;bottom:0;width:calc(50% - 24px);height:46%;touch-action:none}
@@ -82,6 +89,8 @@ body.isnight #hint.warn{background:#fff1f1}
 #bAct svg{width:46px;height:46px}
 #bAct span{font-size:13px}
 #bAct.dim{filter:saturate(.3);opacity:.8}
+#bAct.pulse{transition:none;animation:actPulse 2s ease-in-out 1}
+@keyframes actPulse{0%,100%{transform:scale(1);filter:brightness(1);box-shadow:0 5px 0 rgba(60,80,130,.18),0 8px 18px rgba(40,60,110,.18),0 0 0 0 rgba(255,217,106,0)}50%{transform:scale(1.08);filter:brightness(1.12);box-shadow:0 5px 0 rgba(60,80,130,.18),0 8px 18px rgba(40,60,110,.18),0 0 18px 6px rgba(255,217,106,.55)}}
 #bEat{right:118px;bottom:0;width:62px;height:62px}
 #bTorch{right:112px;bottom:76px;width:62px;height:62px}
 #bCraft{right:22px;bottom:122px;width:62px;height:62px;background:linear-gradient(180deg,#e9f7ff,#bfe6ff)}
@@ -203,18 +212,18 @@ body.isnight #hint.warn{background:#fff1f1}
     <div class="chRow"><input id="chatIn" maxlength="80" placeholder="Сообщение (до 80)" autocomplete="off"><button id="chatSend" class="mini">➤</button></div>
   </div>
   <div id="sheet" class="card"><h3>Крафт <button id="sClose">✕</button></h3><div id="store"></div><div id="recipes"></div></div>
-  <div id="sleepCard" class="card hide"><b id="sleepT">Енот устал и уснул</b><small id="sleepS"></small></div>
+  <div id="sleepCard" class="card hide"><b id="sleepT">Енот: силы кончились, сон</b><small id="sleepS"></small></div>
   <div id="dbg" class="hide"></div>
 </div>
 <div class="ui">
   <div id="pauseOv" class="ov hide"><button class="card btn mute corner" aria-label="Звук"></button><h2>Пауза</h2><button class="big" id="bResume">Продолжить</button><button class="big alt" id="bTutAgain">Повторить обучение<small>подсказки первого дня заново</small></button><button class="big alt" id="bRestart">Начать заново<small>новая игра с ночи 1</small></button></div>
   <div id="overOv" class="ov hide"><h2 id="overT">Костёр погас</h2><p id="overS"></p><button class="big" id="bAgain">Сыграть снова<small>новая игра с ночи 1</small></button></div>
   <div id="winOv" class="ov hide"><h1 class="win">Утро!</h1><h2 id="winT">Все ночи пережиты!</h2><p id="winS"></p><button class="big" id="bAgain2">Сыграть снова<small>новая игра с ночи 1</small></button></div>
-  <div id="netOv" class="ov hide"><button class="card btn mute corner" aria-label="Звук"></button><h1>99 ночей</h1><h2 id="netT"></h2><p id="netS"></p><button class="big hide" id="bNetRetry">Повторить</button><button class="big alt hide" id="bNetSolo">Играть одному</button></div>
+  <div id="netOv" class="ov hide"><button class="card btn mute corner" aria-label="Звук"></button><h1>99 ночей</h1><h2 id="netT"></h2><p id="netS"></p><button class="big hide" id="bNetRetry">Повторить</button><button class="big alt hide" id="bNetSolo">Играть соло</button></div>
   <div id="loading" class="ov" style="background:#8fd3ff"><h1>99 ночей</h1><p>Загрузка…</p></div>
 </div>
 <div id="rot">Поверни телефон вертикально</div>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/game.js?v=0.10.2"></script>
+<script type="module" src="./js/game.js?v=0.10.3"></script>
 </body>
 </html>

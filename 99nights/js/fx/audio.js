@@ -164,7 +164,7 @@ export class GameAudio {
   play(name, opts = {}) {
     if (!this.ready) return false;
     if (this._ctx.state === 'suspended') {
-      this._ctx.resume();
+      this._ctx.resume().catch(() => {});
       return false;
     }
     switch (name) {
@@ -511,7 +511,7 @@ export class GameAudio {
   _ping(opts) {
     const tired = !!opts.tired;
     if (tired) {
-      // автосигнал «я устал, помоги» — ниже и мягче, не тревожная сирена
+      // автосигнал «Нет сил, помоги!» — ниже и мягче, не тревожная сирена
       this._tone({ type: 'sine', f0: 330, f1: 311, dur: 0.28, peak: 0.055, group: 'ping' });
       this._tone({ type: 'sine', f0: 392, f1: 370, dur: 0.36, peak: 0.05, shift: 0.22, group: 'ping' });
     } else {

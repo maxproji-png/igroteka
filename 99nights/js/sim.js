@@ -304,7 +304,7 @@ export function eatPick(s, p) {   // QA5-04 (v0.8.9): что съест «Съе
 function eat(s, p) {
   if (p.sleep > 0 || p.rest > 0) return;
   const pie = () => { p.inv.pie--; p.hunger = Math.min(100, p.hunger + 70); p.str = Math.min(100, p.str + 15); ev(s, { t: 'eat', pid: p.id, k: 'pie' }); };
-  if (p.hunger > 97) return ev(s, { t: 'msg', pid: p.id, text: PETS[p.pet].name + ' сыт' });   // v0.8 (QA1-12): сытость — до любого поедания
+  if (p.hunger > 97) return ev(s, { t: 'msg', pid: p.id, text: PETS[p.pet].name + ': голод прошёл' });   // v0.8 (QA1-12): сытость — до любого поедания
   if (p.inv.pie > 0 && p.hunger < 60) return pie();
   const fromChest = !(p.inv.berry > 0) && s.chest.berry > 0 && nearFood(p);   // §11.5: у костра (и у сундука) ягоду можно съесть прямо из сундука
   if (!(p.inv.berry > 0) && !fromChest) { if (p.inv.pie > 0) return pie(); return ev(s, { t: 'msg', pid: p.id, text: 'Нет еды — собери ягоды', warn: true }); }
@@ -347,8 +347,20 @@ function stepPlayer(s, p, dt, g, LR, OR, night) {
   moveP(s, p, dt, OR);
   autoDrop(s, p, dt);
 }
+// QA11-01: дневная автосдача веток стоит, если доступно и оплачено улучшение костра (ур. 2 / ур. 3), как в крафте (ok/need/canPay/costOf). Исключение: топливо < 25 %.
+export function fireUpgPaid(s, p) {
+  const id = s.fire.lv === 1 ? 'fire2' : s.fire.lv === 2 ? 'fire3' : null;
+  if (!id) return false;
+  const r = RECIPES.find(q => q.id === id);
+  if (!r || (r.done && r.done(s, p)) || (r.ok && !r.ok(s, p)) || (r.need && r.need(s, p))) return false;
+  return canPay(s, p, costOf(s, r));
+}
+export function autoFeedHeld(s, p) {
+  return s.phase === 'day' && s.fire.fuel > 0 && !fireFull(s) && s.fire.fuel / fireMax(s) >= .25 && fireUpgPaid(s, p);
+}
 // v0.10 (упрощение, шаг 1 «Ясность», п. 3.4): автосдача без нажатия «Действие».
 //   v0.10.2 (решение ГД, §25): ДНЁМ у горящего костра (радиус 2,9 м) ветки из РЮКЗАКА сами идут в огонь по одной, пока он не полон (§15.1: лишняя не тратится).
+//   v0.10.3 (QA11-01): если улучшение костра доступно и оплачено и топливо ≥ 25 %, автосдача стоит (ветки берегут на крафт).
 //   НОЧЬЮ автосдачи в костёр нет — только кнопка «В костёр». Одинаково в соло и коопе.
 //   Ветки из сундука сами не берутся (их берегут на крафт), погасший костёр сам не разжигается — «Разжечь» по-прежнему кнопкой.
 //   У сундука сами кладутся камешки и лоскутки (ветки — запас на ночь: ночью сундук закрыт, §17).
@@ -358,7 +370,7 @@ function stepPlayer(s, p, dt, g, LR, OR, night) {
 function autoDrop(s, p, dt) {
   if (s.phase === 'lobby' || s.result) return;
   if ((p.ad = (p.ad || 0) - dt) > 0) return;
-  if (s.phase === 'day' && hyp(p.x, p.z) < 2.9 && s.fire.fuel > 0 && (p.inv.stick || 0) > 0 && !fireFull(s)) {
+  if (s.phase === 'day' && hyp(p.x, p.z) < 2.9 && s.fire.fuel > 0 && (p.inv.stick || 0) > 0 && !fireFull(s) && !autoFeedHeld(s, p)) {
     const was = s.fire.fuel; p.inv.stick--; s.fire.fuel = Math.min(fireMax(s), s.fire.fuel + CFG.FUEL_STICK); p.ad = CFG.AUTO_FEED_T;
     return ev(s, { t: 'fuel', pid: p.id, n: Math.round(s.fire.fuel - was), relit: false, sticks: 1, fromChest: 0, auto: 1 });
   }

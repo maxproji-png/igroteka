@@ -32,6 +32,8 @@ export const ASSETS = {
   campfire_addon_3: { url: A + 'campfire_addon_3.glb', scale: 1 },   // площадка, уровень 3 (вместо addon_2)
   bench:    { url: A + 'bench.glb',    scale: 1 },
   chest:    { url: A + 'chest.glb',    scale: 1 },
+  chest_lock:    { url: A + 'chest_lock.glb',    scale: 1, anim: true, keep: true },   // QA11-06: замок на крышке, клипы pop/idle, не печь
+  autodrop_ring: { url: A + 'autodrop_ring.glb', scale: 1, keep: true },               // QA11-06: кольцо автосдачи, материал RingColor не печь
   bed:      { url: A + 'bed.glb',      scale: 1 },
   lamp:     { url: A + 'lamp.glb',     scale: 1 },
   fence:    { url: A + 'fence.glb',    scale: 1 },
