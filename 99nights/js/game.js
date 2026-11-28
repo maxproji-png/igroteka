@@ -2,10 +2,10 @@
 //   число игроков приходит из меню Тапышей (?players=1|2|4), итог игры уходит хосту событиями (см. EMBED.md).
 // Вся игровая логика — в js/sim.js (чистое сериализуемое состояние + команды), клиент её только рисует.
 import * as THREE from 'three';
-import { ASSETS, PET_MODELS } from './assets.js?v=0.10.0';
-import * as SIM from './sim.js?v=0.10.0';
-import { GameSfx } from './sfx.js?v=0.10.0';
-import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.10.0';
+import { ASSETS, PET_MODELS } from './assets.js?v=0.10.1';
+import * as SIM from './sim.js?v=0.10.1';
+import { GameSfx } from './sfx.js?v=0.10.1';
+import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.10.1';
 const { CFG, PETS, RECIPES, STAGES } = SIM;
 
 // ---------- параметры ----------
@@ -17,7 +17,7 @@ const DEBUG = Q.get('debug') === '1';
 const NOADAPT = Q.has('noadapt');
 // QA-флаг (только вместе с ?debug=1): night=N — сразу соло в ночь N (1–12) со стартовым набором этой части игры
 const QA_NIGHT = DEBUG && Q.has('night') ? Math.max(1, Math.min(12, Math.floor(+Q.get('night')) || 1)) : 0;
-const VERSION = '0.10.0';
+const VERSION = '0.10.1';
 // v0.9 (решение владельца): игра на 1, 2 или 4 игроков; число — из меню Тапышей: ?players=1|2|4, нет или другое значение → 1. Трёх нет.
 const PLAYERS = ['1', '2', '4'].includes(Q.get('players')) ? +Q.get('players') : 1;
 const TUT_KEY = '99n_tut', MUTE_KEY = '99n_mute'; let PID = 'p1';   // в localStorage — только «обучение пройдено» и звук; прогресса ночей нет
@@ -257,6 +257,22 @@ function syncNodes(s, force) {
 const camp = new THREE.Group(); scene.add(camp);
 const addMesh = (key, x, z, ry = 0) => { const m = new THREE.Mesh(GEO[key](), matVC); m.userData.key = key; m.position.set(x, 0, z); m.rotation.y = ry; camp.add(m); return m; };
 addMesh('bench', CFG.BENCH.x, CFG.BENCH.z, -.5); addMesh('chest', CFG.CHEST.x, CFG.CHEST.z, .5); addMesh('bed', CFG.BED.x, CFG.BED.z + .2, 0);
+// v0.10.1 (решение ГД): ночью над сундуком маленький замок — один спрайт (1 draw call, только пока виден), без тряски, плавное появление/исчезновение ~0,35 с.
+function lockTex() { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  x.strokeStyle = '#f3d789'; x.lineWidth = 6; x.lineCap = 'round'; x.beginPath(); x.arc(32, 22, 11, Math.PI, 0); x.stroke();
+  x.fillStyle = '#e8c35a'; x.beginPath(); if (x.roundRect) x.roundRect(16, 26, 32, 26, 5); else x.rect(16, 26, 32, 26); x.fill();
+  x.fillStyle = '#6a5420'; x.beginPath(); x.arc(32, 36, 3.4, 0, 7); x.fill(); x.fillRect(30.4, 36, 3.2, 8);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; return tex; }
+const chestLock = new THREE.Sprite(new THREE.SpriteMaterial({ map: lockTex(), transparent: true, depthWrite: false, fog: false, opacity: 0 }));
+chestLock.position.set(CFG.CHEST.x, 1.62, CFG.CHEST.z); chestLock.scale.set(.5, .5, 1); chestLock.visible = false; scene.add(chestLock);
+let chestLockHint = false;
+function updChestLock(dt) {
+  const on = !!(S && mode === 'play' && S.phase === 'night' && !S.result);
+  const mat = chestLock.material, tgt = on ? 1 : 0, step = dt / .35;
+  mat.opacity = mat.opacity + Math.sign(tgt - mat.opacity) * Math.min(Math.abs(tgt - mat.opacity), step);
+  chestLock.visible = mat.opacity > .01; if (!chestLock.visible) mat.opacity = 0;
+  if (on && !chestLockHint && !TUT.on) { const p = me(); if (p && p.sleep <= 0 && p.rest <= 0 && Math.hypot(p.x - CFG.CHEST.x, p.z - CFG.CHEST.z) < 2.3) { chestLockHint = true; hint('Ночью сундук закрыт. Бери ветки из рюкзака', 3); } }
+}
 const lampMesh = addMesh('lamp', CFG.LAMP.x, CFG.LAMP.z); lampMesh.visible = false;
 const imFence = IM('fence', CFG.FENCE_MAX), imTrap = IM('trap', CFG.TRAP_MAX);
 function syncBuilds(s) { let f = 0, t = 0; lampMesh.visible = false; for (const b of s.builds) { if (b.k === 'fence') setI(imFence, f++, b.x, 0, b.z, b.ry, 1); else if (b.k === 'trap') setI(imTrap, t++, b.x, 0, b.z, 0, b.cd > 0 ? .7 : 1); else if (b.k === 'lamp') lampMesh.visible = true; } imFence.count = f; imTrap.count = t; imFence.visible = f > 0; imTrap.visible = t > 0; if (f) imFence.instanceMatrix.needsUpdate = true; if (t) imTrap.instanceMatrix.needsUpdate = true; }   // v0.7: пустые — без draw call
@@ -366,7 +382,7 @@ let ZZ_TEX = null, BEAM = null;
 // SlotAccent (узелок) не трогаем; геометрия запекается с цветами вершин один раз на цвет, материал — общий питомцев (ночная обводка). +1 draw call на питомца.
 const SCARF_AT = { raccoon: [.47, 1], capybara: [.47, 1.05], dragon: [.48, 1], goose: [.50, .95] }; let scarfP = null; const scarfGeo = {};
 // v0.8: модели художника обновляются под тем же именем — версия в URL, чтобы кэш браузера/Pages не отдавал старые .glb
-function vu(u) { return u + '?v=0.10.0'; }
+function vu(u) { return u + '?v=0.10.1'; }
 function loadScarf() { return scarfP || (scarfP = getLoader().then(L => L.loadAsync(vu('models/art/slot_scarf.glb'))).then(g => { const root = g.scene; root.updateMatrixWorld(true); const ms = []; root.traverse(o => { if (o.isMesh) ms.push(o); }); return { root, ms }; })); }
 function scarfMesh(sc, petK, color) { let g = scarfGeo[color];
   if (!g) { for (const o of sc.ms) if (o.material.name === 'SlotColor') o.material.color = new THREE.Color(color); g = scarfGeo[color] = bakePetMeshes(sc.ms, new THREE.Matrix4().copy(sc.root.matrixWorld).invert()).geometry; }
@@ -658,7 +674,7 @@ $('tutSkip').addEventListener('click', e => { e.stopPropagation(); TUT.stop(true
 // Строка цели: пересчёт 4 раза в секунду, в DOM — только при изменении текста; смена смысла (ключа) — плавно через прозрачность (без тряски и «прыжков»).
 const GOAL = { t: 0, cur: '', key: '', fed: 0, dayKey: '', dawnAt: 0, h: 0, log: [] };
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
-const goalSticks = () => S.night <= 3 ? 6 : S.night <= 9 ? 8 : 10;   // ориентир для строки цели, на баланс не влияет (вопрос ГД — в отчёте)
+const goalSticks = () => S.night <= 3 ? 6 : S.night <= 9 ? 8 : 12;   // v0.10.1 (решение ГД): ориентир для строки цели, на баланс не влияет
 function goalCalc() {
   const p = me(), night = S.phase === 'night', fr = S.fire.fuel / SIM.fireMax(S);
   if (TUT.on) { const st = TUT_STEPS[Math.min(TUT.i, TUT_STEPS.length - 1)], t = st.t(); if (t) return ['tut:' + st.id, 'Обучение · шаг ' + st.n + ' из 4', t]; }
@@ -670,7 +686,7 @@ function goalCalc() {
   if (SIM.dayLen(S) - S.t <= 15) return ['dusk', label, 'Скоро ночь. Неси ветки к костру'];
   if (fr < .4) return ['weakD', label, 'Костёр слабеет — неси ветки к костру'];
   const need = goalSticks(), n = Math.min(need, GOAL.fed + (p.inv.stick || 0));
-  return n < need ? ['sticks', label, 'Собери ветки для костра: ' + n + ' из ' + need] : ['enough', label, 'Веток хватит. Загляни на верстак: там можно что-то сделать'];
+  return n < need ? ['sticks', label, 'Собери ветки для костра: ' + n + ' из ' + need] : [S.night >= 10 ? 'enoughN' : 'enough', label, S.night >= 10 ? 'Хорошо! Возьми ещё веток в рюкзак на ночь' : 'Веток хватит. Загляни на верстак: там можно что-то сделать'];
 }
 function updGoal(force) {
   if (!S || mode !== 'play') return; const dk = S.night + ':' + S.phase; if (GOAL.dayKey !== dk) { GOAL.dayKey = dk; GOAL.fed = 0; }
@@ -969,7 +985,7 @@ function frame(dt) {
   applyLight(nightness(), dt); animFire(dt); updWeather(dt); stars.position.copy(camera.position); syncAudio();
   { const p = me(), sp = Math.hypot(p.vx, p.vz); if (sp > 1.2 && (frame.stepT = (frame.stepT || 0) - dt * sp / 4.4) <= 0) { frame.stepT = .34; const r = Math.hypot(p.x, p.z); sfx.play('step', { surface: r < 2.6 ? 'stone' : 'grass' }); } }
   if (hintT > 0 && (hintT -= dt) <= 0) $('hint').classList.add('hide'); hintPump();
-  TUT.update(dt); ctxHints(dt);
+  TUT.update(dt); ctxHints(dt); updChestLock(dt);
   if ((GOAL.t -= dt) <= 0) { GOAL.t = .25; updGoal(); }
   if ((hudT -= dt) <= 0) { hudT = .1; updHUD(); if ($('sheet').classList.contains('on') && recipeSig() !== renderRecipes.sig) renderRecipes(); }
 }
@@ -981,7 +997,7 @@ const UIK = { bAgain: 'start', bAgain2: 'start', bRestart: 'start', bNetSolo: 's
 document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled || b.closest('#acts')) return; sfx.play('ui', { kind: UIK[b.id] || 'click' }); }, true);
 function startPlay() { goalReset(); mode = 'play'; acc = 0; only(null); $('hud').classList.remove('hide'); actShown = ''; lastMove = ''; updHUD.wsig = ''; updHUD(); joyHome(); const p = me(); cam.yaw = 0; camera.position.set(p.x, 6, p.z + 7); cam.look.set(p.x, 1.1, p.z); clock.getDelta(); syncAudio(true); }
 function setPause(on) { if (on && mode !== 'play') return; if (!on && mode !== 'pause') return; mode = on ? 'pause' : 'play'; $('pauseOv').classList.toggle('hide', !on); const solo = !!S && S.mode === 'solo'; $('bTutAgain').classList.toggle('hide', !solo); $('bRestart').classList.toggle('hide', !solo); input.hold = false; if (!on) clock.getDelta(); }
-function goalReset() { Object.assign(GOAL, { cur: '', key: '', fed: 0, dayKey: '', dawnAt: 0, t: 0 }); for (const k in WOKE) delete WOKE[k]; updStars.n = undefined; $('bEat')._sl = $('bCraft')._sl = undefined; updCraftBtn.sig = ''; updCraftBtn.t = 0; craftMore = false; }
+function goalReset() { Object.assign(GOAL, { cur: '', key: '', fed: 0, dayKey: '', dawnAt: 0, t: 0 }); for (const k in WOKE) delete WOKE[k]; updStars.n = undefined; $('bEat')._sl = $('bCraft')._sl = undefined; updCraftBtn.sig = ''; updCraftBtn.t = 0; craftMore = false; chestLockHint = false; chestLock.material.opacity = 0; chestLock.visible = false; }
 function idle() { TUT.stop(false); mode = 'menu'; openCraft(false); $('hud').classList.add('hide'); if (S) { S.enemies = []; for (const [, v] of EV) dropEnemyView(v); EV.clear(); } }
 // экран сети: kind = nosrv (нет ?server=) | wait (ждём игроков) | lost (связь потеряна) | err (сервер не ответил). Тексты — по-русски.
 function showNet(kind, info = {}) {
@@ -1040,7 +1056,7 @@ function loop() {
 window.__g = { scene, input, SIM, get S() { return S; }, get mode() { return mode; }, send, startSolo, showNet, hostLog, sessionEnd: qaSessionEnd, PLAYERS, VERSION, sfx, vfx, fireFx, setMute, renderer, camera, cam, quality: QUALITY, assets: ASSET_STATE, occ: OCC, get coop() { return COOP; }, get PID() { return PID; },
   teleport: (x, z) => { const p = me(); p.x = x; p.z = z; const cp = Math.cos(cam.pitch); camera.position.set(x + Math.sin(cam.yaw) * cp * cam.dist, 1.1 + Math.sin(cam.pitch) * cam.dist, z + Math.cos(cam.yaw) * cp * cam.dist); cam.look.set(x, 1.1, z); },
   look: (yaw, pitch) => { cam.yaw = yaw; if (pitch) cam.pitch = pitch; dragT = performance.now(); },
-  tut: TUT, goal: GOAL, updGoal, craftPick: () => craftPick(false), fb: FB, ch: CH, IC, startQaNight, hintLog, toastTest: (a, b) => toast(a, b), hintTest: t => hint(t, 3), hintP: (t, d, w, pr, ok) => hint(t, d, w, pr, ok), hintPump, get hintQ() { return hintQ; }, floats, floatText, stats: () => ({ fps: Math.round(fps), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, px: pixelRatio }), get target() { return target; }, ready: false };
+  tut: TUT, goal: GOAL, updGoal, craftPick: () => craftPick(false), chestLock, updChestLock, get chestLockHint() { return chestLockHint; }, fb: FB, ch: CH, IC, startQaNight, hintLog, toastTest: (a, b) => toast(a, b), hintTest: t => hint(t, 3), hintP: (t, d, w, pr, ok) => hint(t, d, w, pr, ok), hintPump, get hintQ() { return hintQ; }, floats, floatText, stats: () => ({ fps: Math.round(fps), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, px: pixelRatio }), get target() { return target; }, ready: false };
 
 // подмена процедурных заглушек на GLB художника (js/assets.js): запекаем и меняем геометрию у инстансов, мешей лагеря и врагов.
 // Нет url или файл не загрузился — остаётся заглушка. Один GLB может кормить несколько ключей (include/exclude).
@@ -1072,7 +1088,7 @@ const API = { get S() { return S; }, setS: v => { S = v; }, get PID() { return P
   initWorld, startPlay, only, toast, hint, showNet, idle, handleEvents, syncNodes, syncBuilds, sessionStart, sessionEnd, clearToasts, PLAYERS, PV, scene, camera, THREE, sfx, IC, me, input, setPause };
 (async () => {
   idle(); only('loading'); loop();
-  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.10.0') : null;
+  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.10.1') : null;
   const assetsP = loadStaticAssets().catch(e => console.warn('assets', e.message));
   try { await Promise.race([loadPet(pet), new Promise(r => setTimeout(r, 6000))]); } catch (e) { console.warn('pet', e.message); }
   await Promise.race([assetsP, new Promise(r => setTimeout(r, 8000))]); prewarm(); $('loading').classList.add('hide'); window.__g.ready = true;
