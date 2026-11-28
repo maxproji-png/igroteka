@@ -2,10 +2,10 @@
 //   число игроков приходит из меню Тапышей (?players=1|2|4), итог игры уходит хосту событиями (см. EMBED.md).
 // Вся игровая логика — в js/sim.js (чистое сериализуемое состояние + команды), клиент её только рисует.
 import * as THREE from 'three';
-import { ASSETS, PET_MODELS } from './assets.js?v=0.9.2';
-import * as SIM from './sim.js?v=0.9.2';
-import { GameSfx } from './sfx.js?v=0.9.2';
-import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.9.2';
+import { ASSETS, PET_MODELS } from './assets.js?v=0.10.0';
+import * as SIM from './sim.js?v=0.10.0';
+import { GameSfx } from './sfx.js?v=0.10.0';
+import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.10.0';
 const { CFG, PETS, RECIPES, STAGES } = SIM;
 
 // ---------- параметры ----------
@@ -17,7 +17,7 @@ const DEBUG = Q.get('debug') === '1';
 const NOADAPT = Q.has('noadapt');
 // QA-флаг (только вместе с ?debug=1): night=N — сразу соло в ночь N (1–12) со стартовым набором этой части игры
 const QA_NIGHT = DEBUG && Q.has('night') ? Math.max(1, Math.min(12, Math.floor(+Q.get('night')) || 1)) : 0;
-const VERSION = '0.9.2';
+const VERSION = '0.10.0';
 // v0.9 (решение владельца): игра на 1, 2 или 4 игроков; число — из меню Тапышей: ?players=1|2|4, нет или другое значение → 1. Трёх нет.
 const PLAYERS = ['1', '2', '4'].includes(Q.get('players')) ? +Q.get('players') : 1;
 const TUT_KEY = '99n_tut', MUTE_KEY = '99n_mute'; let PID = 'p1';   // в localStorage — только «обучение пройдено» и звук; прогресса ночей нет
@@ -366,7 +366,7 @@ let ZZ_TEX = null, BEAM = null;
 // SlotAccent (узелок) не трогаем; геометрия запекается с цветами вершин один раз на цвет, материал — общий питомцев (ночная обводка). +1 draw call на питомца.
 const SCARF_AT = { raccoon: [.47, 1], capybara: [.47, 1.05], dragon: [.48, 1], goose: [.50, .95] }; let scarfP = null; const scarfGeo = {};
 // v0.8: модели художника обновляются под тем же именем — версия в URL, чтобы кэш браузера/Pages не отдавал старые .glb
-function vu(u) { return u + '?v=0.9.2'; }
+function vu(u) { return u + '?v=0.10.0'; }
 function loadScarf() { return scarfP || (scarfP = getLoader().then(L => L.loadAsync(vu('models/art/slot_scarf.glb'))).then(g => { const root = g.scene; root.updateMatrixWorld(true); const ms = []; root.traverse(o => { if (o.isMesh) ms.push(o); }); return { root, ms }; })); }
 function scarfMesh(sc, petK, color) { let g = scarfGeo[color];
   if (!g) { for (const o of sc.ms) if (o.material.name === 'SlotColor') o.material.color = new THREE.Color(color); g = scarfGeo[color] = bakePetMeshes(sc.ms, new THREE.Matrix4().copy(sc.root.matrixWorld).invert()).geometry; }
@@ -538,7 +538,8 @@ function startSolo(extra) {
   const seed = +Q.get('seed') || (1 + Math.floor(Math.random() * 99990)); let tutDone = false; try { tutDone = !!localStorage.getItem(TUT_KEY); } catch (_) {}
   const s = SIM.createState({ seed, timeScale: 1, mode: 'solo', nPlayers: 1 }); SIM.addPlayer(s, PID, pet); SIM.beginStage(s, 1, { firstEver: !tutDone });   // первый раз — костёр разжигаешь сам
   qaRun = false; TUT.stop(false); clearToasts(); initWorld(s); startPlay();
-  if (!tutDone) TUT.start(S.fire.fuel > 0); else hint('Собирай ветки и ягоды, корми костёр', 4);
+  if (!tutDone) TUT.start(S.fire.fuel > 0);
+  toast('Цель: пережить ' + CFG.MVP_NIGHTS + ' ночей', 'Не дай костру погаснуть', 4000);   // v0.10 (шаг 1 «Ясность», п. 3.2): цель — с первого экрана
   sessionStart('solo', 1, extra);
 }
 // QA: сразу в ночь N (1–12) со стартовым набором этой части игры (ночи 1–6 / 7–12)
@@ -572,11 +573,12 @@ function updHUD() {
   setW($('hpb').firstChild, p.str); setW($('hub').firstChild, p.hunger); setW($('fub').firstChild, (100 * S.fire.fuel / SIM.fireMax(S))); setT($('fLv'), 'Костёр ' + S.fire.lv);
   $('fub').classList.toggle('low', S.fire.fuel / SIM.fireMax(S) < .2);
   for (const [k] of INV) { const v = p.inv[k] || 0; if (lastInv[k] !== v) { if (lastInv[k] !== undefined && v > lastInv[k]) bump(k); lastInv[k] = v; $('iv_' + k).querySelector('b').textContent = v; $('iv_' + k).classList.toggle('zero', !v); } }
-  if (!night && !TUT.on && S.fire.fuel <= 0 && S.t < 3 && S.firstLight && hintT <= 0) hint('Костёр не горит — подойди и нажми «Разжечь»', 2);
+  // v0.10: «Костёр не горит — подойди и нажми «Разжечь»» теперь в строке цели (один слой текста вместо трёх)
   const used = SIM.bagSlots(p.inv), cap = SIM.bagCap(p); setT($('iv_bag').querySelector('b'), used + '/' + cap); $('iv_bag').classList.toggle('full', used >= cap);
-  const food = (p.inv.berry || 0) + (p.inv.pie || 0) + (SIM.nearFood(p) && !(p.inv.berry > 0) ? S.chest.berry || 0 : 0); setT($('bEat').querySelector('.n'), food);   /* §11.5: у костра — и ягоды из сундука */ $('bEat').classList.toggle('off', !food); icoC($('bEat').querySelector('.ico'), SIM.eatPick(S, p) === 'pie' ? 'pie' : 'berry');   /* QA5-04: значок — то, что реально съестся */
+  const food = (p.inv.berry || 0) + (p.inv.pie || 0) + (SIM.nearFood(p) && !(p.inv.berry > 0) ? S.chest.berry || 0 : 0); setT($('bEat').querySelector('.n'), food);   /* §11.5: у костра — и ягоды из сундука */ $('bEat').classList.toggle('off', !food); setSleep($('bEat'), p.hunger >= 60, 'eat');   /* v0.10 (п. 3.3/вариант 1): «спит», пока сыто */ icoC($('bEat').querySelector('.ico'), SIM.eatPick(S, p) === 'pie' ? 'pie' : 'berry');   /* QA5-04: значок — то, что реально съестся */
   const bt = $('bTorch'); bt.classList.toggle('hide', !p.has.flash); setT(bt.querySelector('.n'), Math.round(p.flash.charge) + '%'); bt.classList.toggle('down', p.flash.on);
   const sl = p.sleep > 0 || p.rest > 0; $('sleepCard').classList.toggle('hide', !sl);
+  updStars(); updCraftBtn();
   if (sl) { setT($('sleepT'), PETS[p.pet].name + (p.rest > 0 ? ' отдыхает у костра' : ' устал и уснул')); setT($('sleepS'), p.rest > 0 ? 'Встанет через ' + Math.ceil(p.rest / S.timeScale) + ' с' : 'Грёзы унесут к костру через ' + Math.ceil(p.sleep / S.timeScale) + ' с'); }
 }
 // QA5-02 + §18.5 (v0.8.9): приоритет подсказок — угроза (2) > костёр (1) > остальное (0). Угроза и костёр держатся ≥ 2 с: равная или младшая подсказка ждёт в очереди;
@@ -600,11 +602,11 @@ const okNight = () => S && S.phase === 'night', okWeak = () => S && S.phase === 
 function hintFireOut(t) { for (let i = hintQ.length - 1; i >= 0; i--) if (hintQ[i].t.startsWith('Костёр слабеет')) hintQ.splice(i, 1); hint(t, 3, true, 2.5); }
 // v0.8: у тоста свой слот (ниже подсказки и карточки обучения) и очередь — второй тост ждёт, пока первый дочитают (≥1,4 с)
 const TQ = { q: [], t0: 0, h: 0 };
-function toast(t, sub) { const now = performance.now(), el = $('toast'), html = t + (sub ? `<small>${sub}</small>` : '');
+function toast(t, sub, dur) { const now = performance.now(), el = $('toast'), html = t + (sub ? `<small>${sub}</small>` : '');
   if (el.classList.contains('on') && now - TQ.t0 < 1400) { if (!TQ.q.some(x => x === html) && TQ.q.length < 3) TQ.q.push(html); return; }
-  showToast(html); }
-function showToast(html) { const el = $('toast'); el.innerHTML = html; hintSlot(); el.classList.add('on'); TQ.t0 = performance.now(); clearTimeout(TQ.h);
-  TQ.h = setTimeout(() => { if (TQ.q.length) showToast(TQ.q.shift()); else el.classList.remove('on'); }, TQ.q.length ? 1600 : 2600); }
+  showToast(html, dur); }
+function showToast(html, dur) { const el = $('toast'); el.innerHTML = html; hintSlot(); el.classList.add('on'); TQ.t0 = performance.now(); clearTimeout(TQ.h);
+  TQ.h = setTimeout(() => { if (TQ.q.length) showToast(TQ.q.shift()); else el.classList.remove('on'); }, TQ.q.length ? 1600 : dur || 2600); }
 function clearToasts() { TQ.q.length = 0; clearTimeout(TQ.h); $('toast').classList.remove('on'); }
 const floats = []; for (let i = 0; i < 8; i++) { const el = document.createElement('div'); el.className = 'ft'; el.style.display = 'none'; $('hud').appendChild(el); floats.push({ el, t: 0, p: new THREE.Vector3() }); }
 let fIdx = 0; function floatText(txt, x, y, z, bad) { const f = floats[fIdx]; fIdx = (fIdx + 1) % floats.length; f.el.innerHTML = txt; f.el.className = 'ft' + (bad ? ' bad' : ''); f.t = 1.1; f.w = 0; f.p.set(x, y, z); f.el.style.display = ''; }
@@ -617,47 +619,89 @@ function updFloats(dt) { updFloats.top = null; updFloats.cards = null; for (cons
     f.el.style.transform = `translate(${fx}px,${fy}px) translate(-50%,-50%) scale(${sc.toFixed(2)})`; f.el.style.opacity = Math.min(1, f.t * 2); } }
 const icoTxt = (k, n) => `+${n} <span style="display:inline-block;width:20px;height:20px;vertical-align:-4px">${IC[k]}</span>`;
 
-// ---------- обучение первого дня (v0.7, план Геймдизайна, balance_1-12.md §6) ----------
-// Только первый соло-заход этапа 1–6 (localStorage 99n_tut не задан), не блокирует игру, «Пропустить» — сразу и навсегда.
-// Шаги идут по событиям симуляции; «подбрось веток, пока день» — по таймеру дня. Стрелка над целью — 1 draw call, только в обучении.
+// ---------- обучение и строка цели (v0.10, упрощение — шаг 1 «Ясность», п. 3.2–3.3 предложения ГД) ----------
+// Один слой текста: карточка под HUD — это строка цели. Она видна всю игру и меняется по ходу (день / вечер / ночь / утро).
+// Обучение — 4 шага вместо 7 (разжечь → собрать ветки → отнести к костру → ночью толкнуть клубочка), его текст идёт в ту же строку.
+// Только первый соло-заход (localStorage 99n_tut не задан), не блокирует игру, «Пропустить» — сразу и навсегда. Стрелка над целью — 1 draw call, только в обучении.
 const TUT_STEPS = [
-  { id: 'ignite', t: 'Подойди к костру и нажми «Разжечь». Без огня ночью будет страшно', at: () => ({ x: 0, z: 0 }) },
-  { id: 'gather', t: 'Огонь горит! Днём собирай ветки и ягоды, потом неси в сундук у костра', at: () => nearestNode() },
-  { id: 'more', t: 'Молодец! Набери ещё и вернись к костру', at: () => { const p = me(); return SIM.bagSlots(p.inv) >= 2 ? CFG.CHEST : nearestNode(); } },
-  { id: 'craft', t: 'Теперь открой «Крафт» у верстака или подбрось веток в костёр', at: () => (me().inv.stick > 0 ? { x: 0, z: 0 } : CFG.BENCH) },
-  { id: 'wait', t: '', at: () => null },
-  { id: 'night', t: 'Ночь! Держись в круге света и не дай клубочкам задуть костёр. Толкни их кнопкой «Действие»', at: () => null },
-  { id: 'dawn', t: 'Ночь позади. Завтра можно улучшить костёр — днём опять собирай ветки', at: () => null },
+  { id: 'ignite', n: 1, t: () => 'Подойди к костру и нажми «Разжечь»', at: () => ({ x: 0, z: 0 }) },
+  { id: 'gather', n: 2, t: () => 'Собери ветки: ' + Math.min(TUT.got, TUT_STICKS) + ' из ' + TUT_STICKS, at: () => nearestNode() },
+  { id: 'carry', n: 3, t: () => 'Отнеси ветки к костру — они сами лягут в огонь', at: () => ({ x: 0, z: 0 }) },
+  { id: 'wait', n: 4, t: () => '', at: () => null },   // до ночи — обычная цель дня, шаг 4 ждёт темноты
+  { id: 'night', n: 4, t: () => 'Ночь! Толкни клубочка кнопкой «Действие»', at: () => nearestMist() },
 ];
-function nearestNode() { const p = me(); let b = null, bd = 1e9; for (const n of S.nodes) { if (!n.alive || !(n.k === 'branch' || (n.k === 'bush' && n.berry))) continue; const d = Math.hypot(n.x - p.x, n.z - p.z); if (d < bd) { bd = d; b = n; } } return b; }
+const TUT_STICKS = 3;
+function nearestNode() { const p = me(); let b = null, bd = 1e9; for (const n of S.nodes) { if (!n.alive || n.k !== 'branch') continue; const d = Math.hypot(n.x - p.x, n.z - p.z); if (d < bd) { bd = d; b = n; } } return b; }
+function nearestMist() { const p = me(); let b = null, bd = 1e9; for (const e of S.enemies) { if (e.k !== 'mist' || e.dead || e.leave) continue; const d = Math.hypot(e.x - p.x, e.z - p.z); if (d < bd) { bd = d; b = e; } } return b; }
 const tutArrow = new THREE.Mesh(new THREE.ConeGeometry(.32, .7, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: 0xffd23c, fog: false, depthTest: false, transparent: true }));
 tutArrow.renderOrder = 5; tutArrow.visible = false; scene.add(tutArrow);
-// v0.8: подсказка и тост встают сразу под карточкой обучения (её высота 2–4 строки), а без обучения — на свои места
+// v0.8: подсказка и тост встают сразу под строкой цели (её высота 1–3 строки)
 function tutSlot() { const el = $('tut'), on = !el.classList.contains('hide'); document.body.style.setProperty('--tutB', on ? (el.offsetTop + el.offsetHeight + 8) + 'px' : '0px'); hintSlot(); }
 // v0.8 (QA2-01): тост — всегда ниже фактического низа подсказки (она бывает в 2–3 строки), а не на фиксированные +66 px
 function hintSlot() { const h = $('hint'), on = !h.classList.contains('hide') && h.textContent; document.body.style.setProperty('--hintB', on ? (h.offsetTop + h.offsetHeight + 8) + 'px' : '0px'); }
-const TUT = { on: false, i: 0, fed: false, full: false, feedHint: false, doneT: 0, log: [],
-  start(firstLit) { this.on = true; this.i = firstLit ? 1 : 0; this.fed = false; this.full = false; this.feedHint = false; this.doneT = 0; this.log = []; document.body.classList.add('tut'); this.show(firstLit ? 'Костёр уже горит. Днём собирай ветки и ягоды, потом неси в сундук у костра' : undefined); },   // v0.8 (QA2-10): не «Огонь горит!», если ребёнок не разжигал
-  stop(done) { if (!this.on) return; this.on = false; tutArrow.visible = false; $('tut').classList.add('hide'); document.body.classList.remove('tut'); tutSlot(); if (done) try { localStorage.setItem(TUT_KEY, '1'); } catch (_) {} },
-  go(id) { const k = TUT_STEPS.findIndex(q => q.id === id); if (k > this.i) { this.i = k; this.show(); } },
-  show(text) { const st = TUT_STEPS[this.i], t = text || st.t; this.log.push(st.id); $('tut').classList.toggle('hide', !t); if (!t) return;
-    $('tutT').textContent = t; $('tutN').textContent = 'Обучение · ' + [1, 2, 3, 4, 4, 5, 6][this.i] + ' / 6';   /* v0.8 (QA2-10): «wait» — продолжение шага 4, рассвет — 6/6 только один раз */ const el = $('tut'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); tutSlot(); },
-  ev(t, e) { if (!this.on) return; const id = TUT_STEPS[this.i].id;
-    if (t === 'fuel') { if (e.relit && id === 'ignite') this.go('gather'); else if (!e.relit) { this.fed = true; if (id === 'craft' || this.feedHint) { this.feedHint = false; this.go('wait'); this.show(); } } }
-    else if (t === 'gain' && (e.k === 'stick' || e.k === 'berry') && id === 'gather') this.go('more');
-    else if (t === 'full' && (id === 'gather' || id === 'more')) { this.go('more'); this.show('Рюкзак полон — отнеси всё в сундук у костра'); }
-    else if (t === 'deposit' && (id === 'gather' || id === 'more')) this.go('craft');
-    else if (t === 'craft' && id === 'craft') this.go('wait');
+const TUT = { on: false, i: 0, got: 0, log: [],
+  start(firstLit) { this.on = true; this.i = firstLit ? 1 : 0; this.got = 0; this.log = [TUT_STEPS[this.i].id]; document.body.classList.add('tut'); GOAL.cur = ''; updGoal(true); if (S && mode === 'play') { updCraftBtn.sig = ''; updCraftBtn.t = 0; updCraftBtn(); } },
+  stop(done) { if (!this.on) return; this.on = false; tutArrow.visible = false; document.body.classList.remove('tut'); GOAL.cur = ''; if (mode === 'play') updGoal(true); if (done) try { localStorage.setItem(TUT_KEY, '1'); } catch (_) {} },
+  go(id) { const k = TUT_STEPS.findIndex(q => q.id === id); if (k > this.i) { this.i = k; this.log.push(id); updGoal(true); } },
+  show() { GOAL.cur = ''; updGoal(true); },   // перерисовать строку (тесты ставят шаг напрямую)
+  ev(t, e) { if (!this.on) return; const id = (TUT_STEPS[this.i] || TUT_STEPS[TUT_STEPS.length - 1]).id;
+    if (t === 'fuel') { if (e.relit && id === 'ignite') this.go('gather'); else if (!e.relit && (id === 'carry' || id === 'gather')) this.go('wait'); }
+    else if (t === 'gain' && e.k === 'stick' && id === 'gather') { this.got += e.n; if (this.got >= TUT_STICKS) this.go('carry'); else updGoal(true); }
     else if (t === 'night') this.go('night');
-    else if (t === 'dawn' && id === 'night') { this.go('dawn'); this.doneT = 7; } },
-  update(dt) { if (!this.on || mode !== 'play') return; const id = TUT_STEPS[this.i].id;
+    else if (t === 'push' && id === 'night') { this.stop(true); toast('Обучение пройдено!', 'Дальше — сами: держи огонь до утра'); }
+    else if (t === 'dawn') this.stop(true); },
+  update(dt) { if (!this.on || mode !== 'play') return; this.i = Math.min(this.i, TUT_STEPS.length - 1); const id = TUT_STEPS[this.i].id;
     if (id === 'ignite' && S.fire.fuel > 0) this.go('gather');
-    // §15 п.4 (v0.8.6): сразу, как топливо < 40% и костёр ещё не кормили после розжига → карточка «Подбрось веток в костёр, пока день» (висит, пока не покормят)
-    if (S.phase === 'day' && !this.fed && !this.feedHint && id !== 'ignite' && S.fire.fuel > 0 && S.fire.fuel / SIM.fireMax(S) < .4) { this.feedHint = true; this.show('Подбрось веток в костёр, пока день'); $('tut').classList.remove('hide'); }
-    if (this.doneT > 0 && (this.doneT -= dt) <= 0) { this.stop(true); return; }
-    const at = this.feedHint ? { x: 0, z: 0 } : TUT_STEPS[this.i].at(); tutArrow.visible = !!at;
-    if (at) { tutArrow.position.set(at.x, (at === CFG.BENCH || at === CFG.CHEST ? 2.4 : at.x === 0 && at.z === 0 ? 2.8 : 1.9) + Math.abs(Math.sin(performance.now() * .005)) * .35, at.z); tutArrow.rotation.y += dt * 2; } } };
+    const at = TUT_STEPS[this.i].at(); tutArrow.visible = !!at;
+    if (at) { tutArrow.position.set(at.x, (at.x === 0 && at.z === 0 ? 2.8 : 1.9) + Math.abs(Math.sin(performance.now() * .005)) * .35, at.z); tutArrow.rotation.y += dt * 2; } } };
 $('tutSkip').addEventListener('click', e => { e.stopPropagation(); TUT.stop(true); hint('Обучение пропущено', 1.5); });
+// Строка цели: пересчёт 4 раза в секунду, в DOM — только при изменении текста; смена смысла (ключа) — плавно через прозрачность (без тряски и «прыжков»).
+const GOAL = { t: 0, cur: '', key: '', fed: 0, dayKey: '', dawnAt: 0, h: 0, log: [] };
+const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
+const goalSticks = () => S.night <= 3 ? 6 : S.night <= 9 ? 8 : 10;   // ориентир для строки цели, на баланс не влияет (вопрос ГД — в отчёте)
+function goalCalc() {
+  const p = me(), night = S.phase === 'night', fr = S.fire.fuel / SIM.fireMax(S);
+  if (TUT.on) { const st = TUT_STEPS[Math.min(TUT.i, TUT_STEPS.length - 1)], t = st.t(); if (t) return ['tut:' + st.id, 'Обучение · шаг ' + st.n + ' из 4', t]; }
+  const label = 'Цель: пережить ' + CFG.MVP_NIGHTS + ' ночей';
+  if (S.fire.fuel <= 0) return night ? ['outN', label, 'Костёр погас! Разожги его: нужны 2 ветки из рюкзака'] : ['out', label, 'Костёр не горит — подойди и нажми «Разжечь»'];
+  if (night) return fr < .25 ? ['weakN', label, 'Костёр слабеет — подкинь веток!'] : ['night', label, 'Держи огонь. Толкай тёмные клубочки'];
+  if (GOAL.dawnAt === S.night && S.night > 1 && S.t < 6) {   // первые 6 с игрового утра
+    const left = CFG.MVP_NIGHTS - S.night + 1; return ['dawn', 'Ночь ' + (S.night - 1) + ' пережита!', left === 1 ? 'Осталась последняя ночь' : 'Осталось ' + left + ' ' + plural(left, 'ночь', 'ночи', 'ночей')]; }
+  if (SIM.dayLen(S) - S.t <= 15) return ['dusk', label, 'Скоро ночь. Неси ветки к костру'];
+  if (fr < .4) return ['weakD', label, 'Костёр слабеет — неси ветки к костру'];
+  const need = goalSticks(), n = Math.min(need, GOAL.fed + (p.inv.stick || 0));
+  return n < need ? ['sticks', label, 'Собери ветки для костра: ' + n + ' из ' + need] : ['enough', label, 'Веток хватит. Загляни на верстак: там можно что-то сделать'];
+}
+function updGoal(force) {
+  if (!S || mode !== 'play') return; const dk = S.night + ':' + S.phase; if (GOAL.dayKey !== dk) { GOAL.dayKey = dk; GOAL.fed = 0; }
+  const p = me(); if (!force && (p.sleep > 0 || p.rest > 0)) return;
+  const [key, label, text] = goalCalc(), v = label + '|' + text; if (v === GOAL.cur) return;
+  const el = $('tut'), same = key === GOAL.key; GOAL.cur = v; GOAL.key = key; GOAL.log.push(text); if (GOAL.log.length > 60) GOAL.log.shift();
+  const put = () => { setT($('tutN'), label); setT($('tutT'), text); $('tutSkip').classList.toggle('hide', !TUT.on); el.classList.toggle('learn', TUT.on); el.classList.remove('fade'); tutSlot(); };
+  clearTimeout(GOAL.h); el.classList.remove('hide');
+  if (same || !el._t0) { el._t0 = 1; put(); } else { el.classList.add('fade'); GOAL.h = setTimeout(put, 220); }
+}
+// Звёздочки: одна за каждое пережитое утро (п. 3.6, лёгкая часть). DOM — только когда число меняется; новая звезда проявляется плавно.
+$('stars').innerHTML = Array.from({ length: CFG.MVP_NIGHTS }, () => '<i>★</i>').join('');
+function updStars() { const n = Math.max(0, (S.night - 1) + (S.result && S.result.win ? 1 : 0)); if (updStars.n === n) return; const st = $('stars').children, prev = updStars.n ?? n;
+  for (let i = 0; i < st.length; i++) { st[i].classList.toggle('on', i < n); st[i].classList.toggle('new', i >= prev && i < n); } updStars.n = n; }
+// «Спящие» кнопки (вариант 1): «Съесть» и «Крафт» тусклые, пока не нужны; работают всегда. Первое «пробуждение» за игру — короткая подсказка «Новое».
+const WOKE = {};
+function setSleep(el, sleep, k) { if (el._sl === sleep) return; const first = el._sl === undefined; el._sl = sleep; el.classList.toggle('sleep', sleep);
+  if (first) return;   // первое состояние за игру — без подсказки (без обучения «Крафт» может быть открыт сразу)
+  if (!sleep && k && !WOKE[k] && mode === 'play' && S) { WOKE[k] = 1; if (k === 'eat') hint('Новое: голод растёт — нажми «Съесть»', 2.6); else if (k === 'craft') hint('Новое: на верстаке можно сделать «' + (craftPick() || {}).name + '»', 2.8); } }
+function updCraftBtn() { if ((updCraftBtn.t = (updCraftBtn.t || 0) - 1) > 0) return; updCraftBtn.t = 3;   // раз в 0,3 с (HUD — 10 раз в секунду)
+  const sig = recipeSig() + TUT.on + TUT.i + S.phase + (me().hunger < 60); if (sig === updCraftBtn.sig) return; updCraftBtn.sig = sig; const r = craftPick(true); setSleep($('bCraft'), !r || (TUT.on && TUT.i < 3) || S.phase === 'night', 'craft'); }
+// Какой рецепт подсветить: первый из порядка, который можно сделать сейчас (ready) — или ближайшая цель. Ничего не запирается: остальные — под «Ещё».
+const CRAFT_ORDER = ['fire2', 'pie', 'flash', 'basket', 'fence', 'bench2', 'fire3', 'lamp', 'trap', 'basket2'];
+function craftPick(ready) { const p = me(); let can = null, next = null;
+  for (const id of CRAFT_ORDER) { const r = RECIPES.find(q => q.id === id); if (!r) continue; const st = SIM.recipeState(S, p, r); if (st.done) continue;
+    if ((r.bench || 1) > S.bench.lv || (r.need && r.need(S, p)) || (r.ok && !r.ok(S, p))) continue;   // заперто уровнем, прошлым рецептом или лимитом
+    if (id === 'pie' && p.hunger >= 60) continue;   // пирожок советуем, только когда голодно
+    if (st.ok) return r;                                            // можно прямо здесь
+    if (!can && SIM.canPay(S, p, SIM.costOf(S, r))) can = r;        // хватает, но надо подойти к верстаку / костру
+    if (!next) next = r; }
+  return can || (ready ? null : next); }
 // контекстные подсказки (v0.7): голод, силы во тьме, слабый костёр, скоро ночь — с паузами, не чаще одной за раз
 const CH = { t: 0, cd: {}, fh: { key: '', n: 0, next: 0 }, log: [] };
 // §15 п.4 (v0.8.6): дневное «Подбрось веток» — сразу при топливе < 40 %, пока не покормили — повтор раз в 20 с игрового времени, не больше 3 раз за день
@@ -669,29 +713,31 @@ function ctxHints(dt) { if ((CH.t -= dt) > 0 || !S || mode !== 'play') return; C
   const asleep = p.sleep > 0 || p.rest > 0;
   // QA4-02 (v0.8.6): ночное «Костёр слабеет» — критическое: свой ключ и кулдаун, обучение его не глушит, перебивает обычную подсказку
   if (night && !asleep && S.fire.fuel > 0 && S.fire.fuel / SIM.fireMax(S) < .25 && say('fuelN', (me().inv.stick || 0) > 0 ? 'Костёр слабеет — подбрось веток!' : 'Костёр слабеет — принеси веток!', 12, true, 1, okWeak)   /* §18.6: текст — по рюкзаку */) return;
-  // §15 п.4: «Подбрось веток» — сразу: перебивает обычную (не тревожную) подсказку; пока висит карточка обучения с тем же текстом (TUT.update) — пузырь не дублируем
-  if (!asleep && !(hintT > 0 && $('hint').classList.contains('warn')) && !(TUT.on && TUT.feedHint) && feedHintDue()) { CH.fh.n++; CH.fh.next = S.t + 20; CH.cd.fuel = 0; if (say('fuel', 'Подбрось веток в костёр, пока день', 0, false, 1, okDayFeed)) return; }
-  // §17 (v0.8.8) / §18.2 (v0.8.9, QA5-05): за 10 с до ночи — «Скоро ночь — собери ветки в рюкзак» (заменила прежнее «Скоро ночь — запаси веток у костра»); один раз за день, и при обучении; перебивает обычную подсказку
-  if (!night && !asleep && S.t > 5 && SIM.dayLen(S) - S.t <= 10 && !(hintT > 0 && ($('hint').classList.contains('warn') || $('hint').textContent === 'Подбрось веток в костёр, пока день')) && say('dusk' + S.stage + ':' + S.night, 'Скоро ночь — собери ветки в рюкзак', 999)) return;
+  // v0.10: дневное «Подбрось веток» и вечернее «Скоро ночь» — теперь в строке цели (GOAL), отдельным пузырём не дублируются
   if (hintT > 0 || asleep) return;
   const food = (p.inv.berry || 0) + (p.inv.pie || 0) + (SIM.nearFood(p) ? S.chest.berry : 0);
-  if (p.hunger < 30 && (food ? say('eat', 'Проголодался — нажми «Съесть»', 20) : say('hungry', 'Голодно — собери ягоды с кустов или возьми из сундука', 25, true))) return;
+  if (p.hunger < 30 && (food ? say('eat', 'Голодно — нажми «Съесть»', 20) : say('hungry', 'Голодно — собери ягоды с кустов или возьми из сундука', 25, true))) return;
   if (night && Math.hypot(p.x, p.z) > lightRv && p.str < 55 && say('dark', 'Силы тают во тьме — вернись в круг света', 14, true)) return;
-  if (target && target.full && say('full', 'Костёр полный — положи ветки в сундук', 20)) return;   // §15.1
+  // v0.10: «Костёр полный» — только по тапу (ответ сима): с автосдачей лишние ветки просто ждут в рюкзаке
   /* §17: «Ночью сундук закрыт» — только по тапу (событие msg из сима): у костра ночью с пустым рюкзаком стоят часто, не надоедаем */ }
 
 // ---------- крафт-панель ----------
 function renderRecipes() {
   const p = me(); const ch = S.chest;
   $('store').innerHTML = `Рюкзак ${SIM.bagSlots(p.inv)}/${SIM.bagCap(p)} · Сундук: ` + SIM.RES.map(k => `<i>${IC[k]}${ch[k] || 0}</i>`).join('') + (p.inv.pie ? ` · <i>${IC.pie}${p.inv.pie}</i>` : '');
-  $('recipes').innerHTML = RECIPES.map(r => { const st = SIM.recipeState(S, p, r);
+  // v0.10 (п. 3.3): один подсвеченный рецепт сверху — «Сделай сейчас» (или «Следующая цель»), остальные — под «Ещё рецепты». Ничего не запирается.
+  const pick = craftPick(false), pst = pick && SIM.recipeState(S, p, pick), tag = !pick ? '' : pst.ok ? 'Сделай сейчас' : SIM.canPay(S, p, SIM.costOf(S, pick)) ? 'Можно сделать' : 'Следующая цель';
+  const card = (r, top) => { const st = SIM.recipeState(S, p, r);
     const cost = Object.entries(SIM.costOf(S, r)).map(([k, v]) => { const h = SIM.have(S, p, k); return `<i class="${h >= v ? '' : 'no'}">${IC[k]}${h}/${v}</i>`; }).join('');
     const icon = { pie: 'pie', fire2: 'camp', fire3: 'fire', flash: 'flash', basket: 'bag', basket2: 'bag', fence: 'fence', bench2: 'bench', lamp: 'lamp', trap: 'trap' }[r.id];
-    return `<div class="rc ${st.done ? 'done' : ''}"><div class="ic">${IC[icon]}</div><div class="tx"><b>${r.name}</b><em>${r.desc}</em><div class="cost">${cost}</div></div><button data-r="${r.id}" ${st.ok ? '' : 'disabled'}>${st.done ? 'Есть' : st.need || 'Создать'}</button></div>`; }).join('');
+    return `<div class="rc ${st.done ? 'done' : ''}${top ? ' pick' : ''}">${top ? `<small class="rcTag">${tag}</small>` : ''}<div class="ic">${IC[icon]}</div><div class="tx"><b>${r.name}</b><em>${r.desc}</em><div class="cost">${cost}</div></div><button data-r="${r.id}" ${st.ok ? '' : 'disabled'}>${st.done ? 'Есть' : st.need || 'Создать'}</button></div>`; };
+  const rest = RECIPES.filter(r => r !== pick);
+  $('recipes').innerHTML = (pick ? card(pick, true) : '') + `<button id="rcMoreB" class="rcMore">${craftMore ? 'Скрыть' : 'Ещё рецепты (' + rest.length + ')'}</button><div id="rcMore" class="${craftMore ? '' : 'hide'}">` + rest.map(r => card(r, false)).join('') + '</div>';
   renderRecipes.sig = recipeSig();
 }
 const recipeSig = () => { const p = me(); return JSON.stringify([p.inv, S.chest, S.fire.lv, S.bench.lv, p.has, S.builds.length, SIM.nearBench(S, p), SIM.nearFire(S, p)]); };
-$('recipes').addEventListener('click', e => { const b = e.target.closest('button[data-r]'); if (b) send({ t: 'craft', id: b.dataset.r }); });
+let craftMore = false;
+$('recipes').addEventListener('click', e => { if (e.target.closest('#rcMoreB')) { craftMore = !craftMore; renderRecipes(); return; } const b = e.target.closest('button[data-r]'); if (b) send({ t: 'craft', id: b.dataset.r }); });
 function openCraft(on) { const el = $('sheet'); on = on ?? !el.classList.contains('on'); if (on) renderRecipes(); el.classList.toggle('on', on); }
 $('sClose').onclick = () => openCraft(false);
 
@@ -719,13 +765,13 @@ function handleEvents() {
       case 'hit': { const n = S.nodes.find(q => q.id === e.id); if (n) { SHAKE.set(n.id, .3); FLASH.set(n.id, .18); } vfx.hit([e.x, 1, e.z], { kind: 'tree' }); sfx.play('chop'); shake(.18); FB.squash = .16; buzz(18); FB.n.hit++; break; }
       case 'node': nodesChanged = true; break;
       case 'full': hint('Рюкзак полон — отнеси всё в сундук у костра', 2.4, true); TUT.on && TUT.ev('full', e); sfx.play('ui', { kind: 'timeout' }); break;
-      case 'fuel': floatText('+' + e.n + ' огня', 0, 2.4, 0); if (!e.relit) feedHintFed(); if (e.fromChest && !TUT.on && (handleEvents.chestT || 0) < performance.now()) { hint(e.relit && e.sticks > 1 ? 'Розжиг: 2 ветки (взято из сундука)' : 'Ветка взята из сундука', 1.6); handleEvents.chestT = performance.now() + 8000; } burst(0, 1, 0, '#ffb13b', 8, 1.8); fireFx.burst(); FB.fire = 1; buzz(10); TUT.on && TUT.ev('fuel', e); if (e.relit) { sfx.play('fire', { kind: 'ignite' }); toast(S.firstLight === false && S.night === STAGES[S.stage - 1].from && S.phase === 'day' ? 'Костёр зажжён!' : 'Костёр снова горит!'); } else sfx.play('fire', { kind: 'feed' }); break;
-      case 'deposit': { const t = Object.entries(e.moved).map(([k, n]) => n + ' ' + RN[k]).join(', '); hint('В сундук: ' + t + (e.full ? ' · сундук полон (' + CFG.CHEST_SLOTS + ' слота)' : ''), e.full ? 3 : 2.2, !!e.full); TUT.on && TUT.ev('deposit', e); burst(CFG.CHEST.x, 1, CFG.CHEST.z, '#ffd36b', 8, 1.5); sfx.play('chest', { kind: 'in' }); break; }
+      case 'fuel': floatText('+' + e.n + ' огня', 0, 2.4, 0); if (!e.relit) { feedHintFed(); GOAL.fed += e.sticks || 1; } if (e.fromChest && !TUT.on && (handleEvents.chestT || 0) < performance.now()) { hint(e.relit && e.sticks > 1 ? 'Розжиг: 2 ветки (взято из сундука)' : 'Ветка взята из сундука', 1.6); handleEvents.chestT = performance.now() + 8000; } burst(0, 1, 0, '#ffb13b', 8, 1.8); fireFx.burst(); FB.fire = 1; buzz(10); TUT.on && TUT.ev('fuel', e); if (e.relit) { sfx.play('fire', { kind: 'ignite' }); toast(S.firstLight === false && S.night === STAGES[S.stage - 1].from && S.phase === 'day' ? 'Костёр зажжён!' : 'Костёр снова горит!'); } else sfx.play('fire', { kind: 'feed' }); break;
+      case 'deposit': { const t = Object.entries(e.moved).map(([k, n]) => n + ' ' + RN[k]).join(', '); if (e.auto) { floatText('В сундук: ' + t, CFG.CHEST.x, 1.8, CFG.CHEST.z); burst(CFG.CHEST.x, 1, CFG.CHEST.z, '#ffd36b', 6, 1.5); sfx.play('chest', { kind: 'in' }); break; }   /* v0.10: автосдача — без пузыря подсказки */ hint('В сундук: ' + t + (e.full ? ' · сундук полон (' + CFG.CHEST_SLOTS + ' слота)' : ''), e.full ? 3 : 2.2, !!e.full); TUT.on && TUT.ev('deposit', e); burst(CFG.CHEST.x, 1, CFG.CHEST.z, '#ffd36b', 8, 1.5); sfx.play('chest', { kind: 'in' }); break; }
       case 'craft': { const fc = Object.entries(e.fromChest || {}); toast(e.name, fc.length ? 'Взято из сундука: ' + fc.map(([k, n]) => n + ' ' + RN[k]).join(', ') : 'Готово!'); const p = me(); burst(p.x, 1, p.z, '#ffd36b', 10, 2);
         if (e.id === 'fire2' || e.id === 'fire3') { sfx.play('fire', { kind: 'upgrade' }); fireFx.burst(); FB.fire = 1.5; } else sfx.play('craft'); buzz(25); syncBuilds(S); renderRecipes(); TUT.on && TUT.ev('craft', e); break; }
       case 'eat': { const p = me(); floatText(e.k === 'pie' ? 'Пирожок!' : 'Ням!', p.x, 2, p.z); sfx.play('eat', { item: e.k === 'pie' ? 'pie' : 'berries' }); break; }
       case 'msg': if (e.full && e.pid !== PID) break; hint(e.text, 2, e.warn, e.pid === PID ? 3 : 0);   /* §18.5: ответ на свой тап — сразу (перебитая угроза/костёр вернётся из очереди) */ if (e.warn) sfx.play('ui', { kind: 'timeout' }); break;
-      case 'push': { const p = me(); vfx.hit([p.x + Math.sin(p.face), .8, p.z + Math.cos(p.face)], { kind: 'enemy' }); sfx.play('push'); shake(.22); FB.squash = .2; buzz(20); break; }
+      case 'push': { TUT.on && TUT.ev('push', e); const p = me(); vfx.hit([p.x + Math.sin(p.face), .8, p.z + Math.cos(p.face)], { kind: 'enemy' }); sfx.play('push'); shake(.22); FB.squash = .2; buzz(20); break; }
       case 'poof': vfx.poof([e.x, e.k === 'moth' ? 1.6 : .7, e.z], { kind: e.k === 'moth' ? 'moth' : 'mist' }); sfx.play('poof'); floatText('Пуф!', e.x, 1.6, e.z); break;   // звук poof — из пака (обёртка больше не перехватывает); QA5-01 (v0.8.9): floatText и break с v0.7.0 были внутри этого комментария
       case 'shoo': burst(e.x, 1.5, e.z, '#3d4670', 5, 2); sfx.play('crow', { kind: 'flap' }); break;
       case 'steal': floatText('-1 ' + RN[e.k], CFG.CHEST.x, 2, CFG.CHEST.z, true); if ((handleEvents.stealT || 0) < performance.now()) { hint('Ворон таскает из сундука — прогони его!', 2.2, true, 2); handleEvents.stealT = performance.now() + 7000; }   /* QA5-02: не чаще раза в 7 с */ sfx.play('crow', { kind: 'caw' }); break;
@@ -756,7 +802,7 @@ function handleEvents() {
         else { toast('Ночь ' + e.n + ' / ' + CFG.MVP_NIGHTS, w.title || (S.fire.fuel > 0 ? 'Держись в круге света!' : 'Костёр погас — разожги его!'));
           hint(w.moths ? 'Мотыльки летят на свет и садятся на костёр' : w.rain ? 'Дождь — костёр тает быстрее, подкладывай чаще' : e.n === 3 ? 'Появился Лунный Лось. Он боится света — не ходи во тьму без фонарика' : e.n >= 3 ? 'Лось боится света. Клубочки задувают костёр' : 'Ночью силы тают вне круга света', e.n === 3 ? 4.5 : 3); }
         syncAudio(true); TUT.on && TUT.ev('night', e); break; }
-      case 'dawn': { nodesChanged = true; TUT.on && TUT.ev('dawn', e); sfx.play('morning'); vfx.dawn(camera); syncAudio(true);
+      case 'dawn': { nodesChanged = true; GOAL.dawnAt = e.n + 1; TUT.on && TUT.ev('dawn', e); sfx.play('morning'); vfx.dawn(camera); syncAudio(true);
         if (e.total != null) S.coins = e.total;   // кооп: монеты за игру приходят с событием (в снимке их нет) — QA8-02
         if (sess && !sess.over) hostEvent('dawn', { ...sessInfo(), night: e.n, coins: e.coins, total_coins: S.coins });
         if (!(S.result && S.result.mvpEnd)) toast('Ночь ' + e.n + ' пережита!', `<span class="coin">${IC.coin}</span>+${e.coins} монет${e.special ? ' · туман сошёл' : ''}`); break; }
@@ -924,6 +970,7 @@ function frame(dt) {
   { const p = me(), sp = Math.hypot(p.vx, p.vz); if (sp > 1.2 && (frame.stepT = (frame.stepT || 0) - dt * sp / 4.4) <= 0) { frame.stepT = .34; const r = Math.hypot(p.x, p.z); sfx.play('step', { surface: r < 2.6 ? 'stone' : 'grass' }); } }
   if (hintT > 0 && (hintT -= dt) <= 0) $('hint').classList.add('hide'); hintPump();
   TUT.update(dt); ctxHints(dt);
+  if ((GOAL.t -= dt) <= 0) { GOAL.t = .25; updGoal(); }
   if ((hudT -= dt) <= 0) { hudT = .1; updHUD(); if ($('sheet').classList.contains('on') && recipeSig() !== renderRecipes.sig) renderRecipes(); }
 }
 
@@ -932,8 +979,9 @@ const OVS = ['netOv', 'pauseOv', 'overOv', 'winOv', 'loading'];
 const only = id => OVS.forEach(o => $(o).classList.toggle('hide', o !== id));
 const UIK = { bAgain: 'start', bAgain2: 'start', bRestart: 'start', bNetSolo: 'start', bNetRetry: 'click', bResume: 'play' };
 document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled || b.closest('#acts')) return; sfx.play('ui', { kind: UIK[b.id] || 'click' }); }, true);
-function startPlay() { mode = 'play'; acc = 0; only(null); $('hud').classList.remove('hide'); actShown = ''; lastMove = ''; updHUD.wsig = ''; updHUD(); joyHome(); const p = me(); cam.yaw = 0; camera.position.set(p.x, 6, p.z + 7); cam.look.set(p.x, 1.1, p.z); clock.getDelta(); syncAudio(true); }
+function startPlay() { goalReset(); mode = 'play'; acc = 0; only(null); $('hud').classList.remove('hide'); actShown = ''; lastMove = ''; updHUD.wsig = ''; updHUD(); joyHome(); const p = me(); cam.yaw = 0; camera.position.set(p.x, 6, p.z + 7); cam.look.set(p.x, 1.1, p.z); clock.getDelta(); syncAudio(true); }
 function setPause(on) { if (on && mode !== 'play') return; if (!on && mode !== 'pause') return; mode = on ? 'pause' : 'play'; $('pauseOv').classList.toggle('hide', !on); const solo = !!S && S.mode === 'solo'; $('bTutAgain').classList.toggle('hide', !solo); $('bRestart').classList.toggle('hide', !solo); input.hold = false; if (!on) clock.getDelta(); }
+function goalReset() { Object.assign(GOAL, { cur: '', key: '', fed: 0, dayKey: '', dawnAt: 0, t: 0 }); for (const k in WOKE) delete WOKE[k]; updStars.n = undefined; $('bEat')._sl = $('bCraft')._sl = undefined; updCraftBtn.sig = ''; updCraftBtn.t = 0; craftMore = false; }
 function idle() { TUT.stop(false); mode = 'menu'; openCraft(false); $('hud').classList.add('hide'); if (S) { S.enemies = []; for (const [, v] of EV) dropEnemyView(v); EV.clear(); } }
 // экран сети: kind = nosrv (нет ?server=) | wait (ждём игроков) | lost (связь потеряна) | err (сервер не ответил). Тексты — по-русски.
 function showNet(kind, info = {}) {
@@ -992,7 +1040,7 @@ function loop() {
 window.__g = { scene, input, SIM, get S() { return S; }, get mode() { return mode; }, send, startSolo, showNet, hostLog, sessionEnd: qaSessionEnd, PLAYERS, VERSION, sfx, vfx, fireFx, setMute, renderer, camera, cam, quality: QUALITY, assets: ASSET_STATE, occ: OCC, get coop() { return COOP; }, get PID() { return PID; },
   teleport: (x, z) => { const p = me(); p.x = x; p.z = z; const cp = Math.cos(cam.pitch); camera.position.set(x + Math.sin(cam.yaw) * cp * cam.dist, 1.1 + Math.sin(cam.pitch) * cam.dist, z + Math.cos(cam.yaw) * cp * cam.dist); cam.look.set(x, 1.1, z); },
   look: (yaw, pitch) => { cam.yaw = yaw; if (pitch) cam.pitch = pitch; dragT = performance.now(); },
-  tut: TUT, fb: FB, ch: CH, IC, startQaNight, hintLog, toastTest: (a, b) => toast(a, b), hintTest: t => hint(t, 3), hintP: (t, d, w, pr, ok) => hint(t, d, w, pr, ok), hintPump, get hintQ() { return hintQ; }, floats, floatText, stats: () => ({ fps: Math.round(fps), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, px: pixelRatio }), get target() { return target; }, ready: false };
+  tut: TUT, goal: GOAL, updGoal, craftPick: () => craftPick(false), fb: FB, ch: CH, IC, startQaNight, hintLog, toastTest: (a, b) => toast(a, b), hintTest: t => hint(t, 3), hintP: (t, d, w, pr, ok) => hint(t, d, w, pr, ok), hintPump, get hintQ() { return hintQ; }, floats, floatText, stats: () => ({ fps: Math.round(fps), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, px: pixelRatio }), get target() { return target; }, ready: false };
 
 // подмена процедурных заглушек на GLB художника (js/assets.js): запекаем и меняем геометрию у инстансов, мешей лагеря и врагов.
 // Нет url или файл не загрузился — остаётся заглушка. Один GLB может кормить несколько ключей (include/exclude).
@@ -1024,7 +1072,7 @@ const API = { get S() { return S; }, setS: v => { S = v; }, get PID() { return P
   initWorld, startPlay, only, toast, hint, showNet, idle, handleEvents, syncNodes, syncBuilds, sessionStart, sessionEnd, clearToasts, PLAYERS, PV, scene, camera, THREE, sfx, IC, me, input, setPause };
 (async () => {
   idle(); only('loading'); loop();
-  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.9.2') : null;
+  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.10.0') : null;
   const assetsP = loadStaticAssets().catch(e => console.warn('assets', e.message));
   try { await Promise.race([loadPet(pet), new Promise(r => setTimeout(r, 6000))]); } catch (e) { console.warn('pet', e.message); }
   await Promise.race([assetsP, new Promise(r => setTimeout(r, 8000))]); prewarm(); $('loading').classList.add('hide'); window.__g.ready = true;

@@ -19,6 +19,7 @@ export const CFG = {
   SPEED: 4.4, PLAYER_R: .38,   // §18.4 (v0.8.9): замаха нет — удар сразу; перезарядка удара 0,32 с (енот / 1,2). В клиенте удержание повторяет удар раз в кадр → рубка 0,67 / 0,57 с (QA6-01; ГД §22: в допуске ±0,05 с, не меняем)
   FIRE: { x: 0, z: 0 }, BENCH: { x: 3.6, z: -2.4 }, CHEST: { x: -3.6, z: -2.4 }, BED: { x: 0, z: 2.8 }, LAMP: { x: 0, z: -4.2 },
   FENCE_MAX: 6, TRAP_MAX: 3,
+  AUTO_FEED_T: .4, AUTO_DEP_T: .6,               // v0.10 (упрощение, шаг 1 «Ясность», п. 3.4): автосдача — ветка из рюкзака в огонь раз в 0,4 с, сундук — раз в 0,6 с
   UPG_MUL: [1, 1, 1.4, 1.8, 2.2],                // множитель апгрейдов костра/верстака по стартовому составу
 };
 // Карта этапов: 16 обычных по 6 ночей + финал 97–99. В MVP играбельны только 1 и 2.
@@ -344,6 +345,26 @@ function stepPlayer(s, p, dt, g, LR, OR, night) {
   if (p.str <= 0) { p.sleep = startN(s) > 1 ? 20 : 5; p.flash.on = false; ev(s, { t: 'sleep', pid: p.id }); return; }
   if (P.ember && s.phase !== 'lobby') ember(s, p, P.ember, g);
   moveP(s, p, dt, OR);
+  autoDrop(s, p, dt);
+}
+// v0.10 (упрощение, шаг 1 «Ясность», п. 3.4): автосдача без нажатия «Действие».
+//   У горящего костра (тот же радиус 2,9 м, что у кнопки) ветки из РЮКЗАКА сами идут в огонь по одной, пока он не полон (§15.1: лишняя не тратится).
+//   Ветки из сундука сами не берутся (их берегут на крафт), погасший костёр сам не разжигается — «Разжечь» по-прежнему кнопкой.
+//   У сундука сами кладутся камешки и лоскутки (ягоды — еда в дороге, ветки — запас на ночь: ночью сундук закрыт, §17).
+//   Если рюкзак полон — кладётся всё, что можно положить кнопкой (днём и ветки, ночью без веток), чтобы не упираться в «Рюкзак полон».
+//   Баланс горения (§24), длины фаз и монеты не меняются: топливо за ветку то же (FUEL_STICK), просто без лишних нажатий.
+function autoDrop(s, p, dt) {
+  if (s.phase === 'lobby' || s.result) return;
+  if ((p.ad = (p.ad || 0) - dt) > 0) return;
+  if (hyp(p.x, p.z) < 2.9 && s.fire.fuel > 0 && (p.inv.stick || 0) > 0 && !fireFull(s)) {
+    const was = s.fire.fuel; p.inv.stick--; s.fire.fuel = Math.min(fireMax(s), s.fire.fuel + CFG.FUEL_STICK); p.ad = CFG.AUTO_FEED_T;
+    return ev(s, { t: 'fuel', pid: p.id, n: Math.round(s.fire.fuel - was), relit: false, sticks: 1, fromChest: 0, auto: 1 });
+  }
+  if (dist(p, CFG.CHEST) >= 2.3) return;
+  const night = s.phase === 'night', full = bagSlots(p.inv) >= bagCap(p), moved = {};
+  for (const k of RES) { if (!(p.inv[k] > 0)) continue; if (!(k === 'stone' || k === 'cloth' || (full && !(night && k === 'stick')))) continue;
+    const m = Math.min(p.inv[k], chestFree(s, k)); if (m > 0) { s.chest[k] += m; p.inv[k] -= m; moved[k] = m; } }
+  if (Object.keys(moved).length) { p.ad = CFG.AUTO_DEP_T; ev(s, { t: 'deposit', pid: p.id, moved, full: false, auto: 1 }); }
 }
 // Движение питомца (то же на сервере и в клиентском предсказании своего питомца в коопе)
 export function moveP(s, p, dt, OR = openR(s)) {

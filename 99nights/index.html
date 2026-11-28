@@ -144,10 +144,22 @@ body.isnight #hint.warn{background:#fff1f1}
 .chRow{display:flex;gap:6px}
 .big:disabled{background:#d5dbe6;box-shadow:0 5px 0 #bcc4d3;color:#fff}
 .ov h1.win{font-size:46px}
-#tut{transform-origin:left top;position:absolute;left:calc(10px + var(--sl));top:calc(184px + var(--st));width:min(calc(100vw - 96px),330px);padding:10px 12px 10px 14px;display:flex;gap:10px;align-items:center;pointer-events:none;border:2px solid #ffd23c}
-#tut.pop{animation:tpop .35s}@keyframes tpop{0%{transform:scale(.9);opacity:.3}60%{transform:scale(1.04)}100%{transform:scale(1);opacity:1}}
-#tut div{flex:1;min-width:0}#tut small{display:block;font-size:10px;font-weight:900;color:#d99a1a;text-transform:uppercase;letter-spacing:.3px}
+#tut{transform-origin:left top;position:absolute;left:calc(10px + var(--sl));top:calc(200px + var(--st));transition:opacity .22s ease;width:min(calc(100vw - 96px),330px);padding:10px 12px 10px 14px;display:flex;gap:10px;align-items:center;pointer-events:none;border:2px solid #dfe6f4}
+/* v0.10 (шаг 1 «Ясность»): карточка — строка цели, видна всю игру; смена текста — плавно через прозрачность, без «прыжка» */
+#tut.learn{border-color:#ffd23c}#tut.fade{opacity:0}
+#tut div{flex:1;min-width:0}#tut small{display:block;font-size:10px;font-weight:900;color:#5b6fe0;text-transform:uppercase;letter-spacing:.3px}
 #tut b{display:block;font-size:14px;font-weight:900;line-height:1.2;color:#33405a}
+#tut.learn small{color:#d99a1a}
+#stars{display:flex;gap:1px;margin:6px 0 0;font-size:13px;line-height:1;color:#d3dbec;letter-spacing:0}
+#stars i{font-style:normal;transition:color .6s ease}
+#stars i.on{color:#ffc228}
+#stars i.new{animation:snew 1.4s ease-out}@keyframes snew{0%{opacity:0}100%{opacity:1}}
+.btn.sleep{opacity:.5;filter:saturate(.35)}
+.btn.sleep.off{opacity:.45}
+#bEat,#bCraft{transition:opacity .4s ease,filter .4s ease}
+.rc.pick{background:#fff8e1;box-shadow:0 0 0 2px #ffd23c;flex-wrap:wrap;row-gap:4px}
+.rcTag{flex-basis:100%;font-size:10px;font-weight:900;color:#d99a1a;text-transform:uppercase;letter-spacing:.3px;margin:-2px 0 0 2px}
+.rcMore{display:block;width:100%;border:0;border-radius:14px;padding:10px;margin:2px 0 8px;font:inherit;font-weight:900;font-size:13px;background:#eef2f9;color:#5b6588}
 #tutSkip{pointer-events:auto;border:0;border-radius:12px;padding:8px 10px;min-height:44px;font:inherit;font-weight:900;font-size:12px;background:#eef2f9;color:#6b7590;flex:none}
 .fly{position:absolute;left:0;top:0;width:28px;height:28px;pointer-events:none;will-change:transform;filter:drop-shadow(0 2px 2px rgba(40,60,110,.35));z-index:4}
 .fly svg{width:28px;height:28px}
@@ -160,6 +172,7 @@ body.isnight #hint.warn{background:#fff1f1}
 <div class="ui" id="hud">
   <div id="top" class="card">
     <div id="night"><span id="nIco"></span><span id="nTxt">Ночь 1</span><small id="nOf">/ 6</small></div>
+    <div id="stars" aria-label="Пережитые ночи"></div>
     <div id="wx" class="hide"></div>
     <div id="phase"><span id="phName">День</span><span id="phTime">0:00</span></div>
     <div class="bar" id="tbar"><i></i></div>
@@ -171,7 +184,7 @@ body.isnight #hint.warn{background:#fff1f1}
   <button id="muteH" class="card btn mute" aria-label="Звук"></button>
   <div id="inv"></div>
   <div id="hint" class="card hide"></div>
-  <div id="tut" class="card hide"><div><small id="tutN">Обучение</small><b id="tutT"></b></div><button id="tutSkip">Пропустить</button></div>
+  <div id="tut" class="card hide"><div><small id="tutN">Цель</small><b id="tutT"></b></div><button id="tutSkip" class="hide">Пропустить</button></div>
   <div id="toast" class="card"></div>
   <div id="joy"><div id="jbase"><div id="jknob"></div></div></div>
   <div id="acts">
@@ -202,6 +215,6 @@ body.isnight #hint.warn{background:#fff1f1}
 </div>
 <div id="rot">Поверни телефон вертикально</div>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/game.js?v=0.9.2"></script>
+<script type="module" src="./js/game.js?v=0.10.0"></script>
 </body>
 </html>
