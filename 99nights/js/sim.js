@@ -14,12 +14,11 @@ export const CFG = {
   // v0.8 (баланс §10, заменяет §9.2; гипотеза, проверка — test/balance-sim.mjs): по группам ночей 1–3 / 4–9 / 10–12
   MIST_DMG: [1.5, 2.5, 3.5], MIST_MAX_BLOW: [8, 0, 20], MOTH_DMG: 1, CROW_STAY: 15, FOG10_BURN: 1.15,
   // §12 (v0.8.3): ветер 11–12, мотыльки 11/12 двумя волнами, урон клубочка 11–12; кооп — горение/мотыльки/клубочки за каждого игрока сверх первого
-  WIND_BURN: 1.35, MOTHS11: 5, MOTHS12: 6, MIST_DMG_WIND: 4, COOP_BURN_K: [[1, 1.1, 1.2, 1.1], [1, 1.2, 1.4, 1.6], [1, 1.45, 1.4, 1.15]], COOP_MOTH: 1, COOP_MIST: 1,   // множитель горения ночью по числу игроков (соло, 2, 3, 4) для ночей 1–3 / 4–9 / 10–12 (§14). Ночи 1–3 и 4–9 — §14/§16 (v0.8.7). Ночи 10–12 — §23 (v0.8.13, финал): эталон — защитник с реакцией 3 с, без переноса веток, 400 сидов (0–199 и 1000–1199): ни одного угасания в ночах 10–12, к рассвету ≥ 2 %. История значений — CHANGELOG.md / qa/BALANCE_SIM.md
+  WIND_BURN: 1.35, MOTHS11: 5, MOTHS12: 6, MIST_DMG_WIND: 4, COOP_BURN_K: [[1, 1.1, 1.2, 1.1], [1, 1.2, 1.4, 1.6], [1, 1.45, 1.4, 1.15], [1, 1.25, 1.4, 1]], COOP_MOTH: 1, COOP_MIST: 1,   // множитель горения ночью по числу игроков (соло, 2, 3, 4) для ночей 1–3 / 4–9 / 10 / 11–12 (§14). Ночи 1–3 и 4–9 — §14/§16 (v0.8.7). Ночь 10 — §23 (v0.8.13): ×1 / ×1,45 / ×1,4 / ×1,15. Ночи 11–12 (v0.10.5): ×1 / ×1,25 / ×1,4 / ×1 — наибольшие, при которых в прогонах 8 и 6 веток 0 угасаний и минимум ≥ 5 % и на наборе §24 (0–199 и 1000–1199), и на контроле 1000–1399. 2p: вниз от ×1,45, принят ×1,25. 4p: вниз от ×1,15; ×1,05 прошёл §24, но на контроле минимум 3 %; принят ×1. Соло и 3p не трогали. Эталон — защитник с реакцией 3 с, 400 сидов (0–199 и 1000–1199). История — CHANGELOG.md / qa/BALANCE_SIM.md
   BAG_BASKET: 12, BAG_BASKET2: 16,   // v0.8.3: с v0.8.0 эта пара случайно оказалась внутри комментария (MIST_MAX_BLOW: 0 — без лимита) → вместимость с корзинкой была NaN
   SPEED: 4.4, PLAYER_R: .38,   // §18.4 (v0.8.9): замаха нет — удар сразу; перезарядка удара 0,32 с (енот / 1,2). В клиенте удержание повторяет удар раз в кадр → рубка 0,67 / 0,57 с (QA6-01; ГД §22: в допуске ±0,05 с, не меняем)
   FIRE: { x: 0, z: 0 }, BENCH: { x: 3.6, z: -2.4 }, CHEST: { x: -3.6, z: -2.4 }, BED: { x: 0, z: 2.8 }, LAMP: { x: 0, z: -4.2 },
   FENCE_MAX: 6, TRAP_MAX: 3,
-  AUTO_FEED_T: .4, AUTO_DEP_T: .6,               // v0.10 (упрощение, шаг 1 «Ясность», п. 3.4): автосдача — ветка из рюкзака в огонь раз в 0,4 с, сундук — раз в 0,6 с
   UPG_MUL: [1, 1, 1.4, 1.8, 2.2],                // множитель апгрейдов костра/верстака по стартовому составу
 };
 // Карта этапов: 16 обычных по 6 ночей + финал 97–99. В MVP играбельны только 1 и 2.
@@ -72,6 +71,8 @@ export const nightLen = s => s.mode === 'coop' ? CFG.COOP_NIGHT : CFG.NIGHT;
 export const stageNight = s => s.night - STAGES[s.stage - 1].from + 1;         // «3 / 6»
 export const stageLen = s => STAGES[s.stage - 1].to - STAGES[s.stage - 1].from + 1;
 export const fireMax = s => CFG.FUEL_MAX[s.fire.lv];
+export const fireWeak = s => s.fire.fuel / fireMax(s) < .15;   // v0.10.5 §26 пощада: порог «гаснущего» костра
+export const blowMul = s => fireWeak(s) ? .5 : 1;   // все враги дуют вдвое слабее, пока костёр ниже 15 %
 export const lightR = s => s.fire.fuel <= 0 ? 0 : CFG.LIGHT[s.fire.lv] * (.55 + .45 * Math.sqrt(s.fire.fuel / fireMax(s))) * (s.wx.fog > .5 ? .92 : 1) + (count(s, 'lamp') ? 2 : 0) - mothCover(s);
 const mothCover = s => Math.min(3, s.enemies.filter(e => e.k === 'moth' && e.st === 'land' && !e.dead).length * .7);   // мотыльки «окутывают» пламя
 export const openR = s => CFG.OPEN[s.fire.lv];
@@ -80,7 +81,8 @@ export const bagSlots = inv => RES.reduce((a, k) => a + Math.ceil((inv[k] || 0) 
 export const canAdd = (p, k, n) => bagSlots({ ...p.inv, [k]: (p.inv[k] || 0) + n }) <= bagCap(p);
 export const have = (s, p, k) => (p.inv[k] || 0) + (s.chest[k] || 0);
 export const chestFree = (s, k) => { let n = 0; while (bagSlots({ ...s.chest, [k]: (s.chest[k] || 0) + n + 1 }) <= CFG.CHEST_SLOTS) n++; return n; };
-export const nightTier = n => n <= 3 ? 0 : n <= 9 ? 1 : 2;   // §10: 1–3 облегчены, 4–9 как v0.7.0, 10–12 сильнее
+export const nightTier = n => n <= 3 ? 0 : n <= 9 ? 1 : 2;   // §10: 1–3 облегчены, 4–9 как v0.7.0, 10–12 — mist/волны
+export const burnTier = n => n <= 3 ? 0 : n <= 9 ? 1 : n === 10 ? 2 : 3;   // v0.10.5: ночь 10 и ночи 11–12 имеют разные множители горения
 export const mistDmg = n => n >= 11 ? CFG.MIST_DMG_WIND : CFG.MIST_DMG[nightTier(n)];
 export const mistMaxBlow = n => CFG.MIST_MAX_BLOW[nightTier(n)];
 export const costOf = (s, r) => { if (!r.upg) return r.cost; const m = CFG.UPG_MUL[Math.min(4, startN(s))]; const c = {}; for (const [k, v] of Object.entries(r.cost)) c[k] = Math.ceil(v * m); return c; };
@@ -98,7 +100,7 @@ export function weatherFor(s, n) {
 // Расход топлива: база уровня × этап × погода × состав (×день)
 export function burnRate(s) {
   const night = s.phase === 'night'; let b = CFG.BURN[s.fire.lv] * (s.stage >= 2 ? 1.1 : 1);
-  if (night) { b *= CFG.COOP_BURN_K[nightTier(s.night)][Math.min(4, startN(s)) - 1];   /* §14: таблица по числу игроков */ if (s.wx.rain) b *= 1.3; if (s.wx.wind) b *= CFG.WIND_BURN; if (s.night === 10) b *= CFG.FOG10_BURN; } else b *= .5;   // §11.2: туман ночи 10 — горение ×1,15
+  if (night) { b *= CFG.COOP_BURN_K[burnTier(s.night)][Math.min(4, startN(s)) - 1];   /* §14: таблица по числу игроков */ if (s.wx.rain) b *= 1.3; if (s.wx.wind) b *= CFG.WIND_BURN; if (s.night === 10) b *= CFG.FOG10_BURN; } else b *= .5;   // §11.2: туман ночи 10 — горение ×1,15
   return b;
 }
 
@@ -208,7 +210,7 @@ export function context(s, pid) {
     const d = dist(p, n) - (n.r || 0) * (n.s || 1); if (d < 1.4 && d < bd) { bd = d; best = { kind: n.k, id: n.id, x: n.x, z: n.z }; } }
   if (best) return best;
   if (dist(p, CFG.BENCH) < 2.6) return { kind: 'bench', x: CFG.BENCH.x, z: CFG.BENCH.z };
-  return full;   // §15.1 / §17: у полного костра или ночью без веток в рюкзаке — серая «В костёр»/«Разжечь» (верстак/сундук рядом важнее)
+  return full;   // §15.1 / §17: у полного костра или ночью без веток в рюкзаке — серая «В костёр» (верстак/сундук рядом важнее)
 }
 export const fireFull = s => s.fire.fuel > 0 && s.fire.fuel > fireMax(s) - CFG.FUEL_STICK;   // §15.1: ветка «не влезет» — не тратим
 export const nearBench = (s, p) => dist(p, CFG.BENCH) < 3.2;
@@ -345,9 +347,8 @@ function stepPlayer(s, p, dt, g, LR, OR, night) {
   if (p.str <= 0) { p.sleep = startN(s) > 1 ? 20 : 5; p.flash.on = false; ev(s, { t: 'sleep', pid: p.id }); return; }
   if (P.ember && s.phase !== 'lobby') ember(s, p, P.ember, g);
   moveP(s, p, dt, OR);
-  autoDrop(s, p, dt);
 }
-// QA11-01: дневная автосдача веток стоит, если доступно и оплачено улучшение костра (ур. 2 / ур. 3), как в крафте (ok/need/canPay/costOf). Исключение: топливо < 25 %.
+// Улучшение костра (ур. 2 / ур. 3) доступно и оплачено, как в крафте (ok/need/canPay/costOf).
 export function fireUpgPaid(s, p) {
   const id = s.fire.lv === 1 ? 'fire2' : s.fire.lv === 2 ? 'fire3' : null;
   if (!id) return false;
@@ -355,31 +356,8 @@ export function fireUpgPaid(s, p) {
   if (!r || (r.done && r.done(s, p)) || (r.ok && !r.ok(s, p)) || (r.need && r.need(s, p))) return false;
   return canPay(s, p, costOf(s, r));
 }
-export function autoFeedHeld(s, p) {
-  return s.phase === 'day' && s.fire.fuel > 0 && !fireFull(s) && s.fire.fuel / fireMax(s) >= .25 && fireUpgPaid(s, p);
-}
-// v0.10 (упрощение, шаг 1 «Ясность», п. 3.4): автосдача без нажатия «Действие».
-//   v0.10.2 (решение ГД, §25): ДНЁМ у горящего костра (радиус 2,9 м) ветки из РЮКЗАКА сами идут в огонь по одной, пока он не полон (§15.1: лишняя не тратится).
-//   v0.10.3 (QA11-01): если улучшение костра доступно и оплачено и топливо ≥ 25 %, автосдача стоит (ветки берегут на крафт).
-//   НОЧЬЮ автосдачи в костёр нет — только кнопка «В костёр». Одинаково в соло и коопе.
-//   Ветки из сундука сами не берутся (их берегут на крафт), погасший костёр сам не разжигается — «Разжечь» по-прежнему кнопкой.
-//   У сундука сами кладутся камешки и лоскутки (ветки — запас на ночь: ночью сундук закрыт, §17).
-//   Ягоды сами не сдаются никогда — еда в дороге (решение ГД, v0.10.1), даже если рюкзак полон.
-//   Если рюкзак полон — кладутся камешки, лоскутки и днём ещё ветки (ночью ветки остаются), чтобы не упираться в «Рюкзак полон».
-//   Баланс горения (§24), длины фаз и монеты не меняются: топливо за ветку то же (FUEL_STICK), просто без лишних нажатий.
-function autoDrop(s, p, dt) {
-  if (s.phase === 'lobby' || s.result) return;
-  if ((p.ad = (p.ad || 0) - dt) > 0) return;
-  if (s.phase === 'day' && hyp(p.x, p.z) < 2.9 && s.fire.fuel > 0 && (p.inv.stick || 0) > 0 && !fireFull(s) && !autoFeedHeld(s, p)) {
-    const was = s.fire.fuel; p.inv.stick--; s.fire.fuel = Math.min(fireMax(s), s.fire.fuel + CFG.FUEL_STICK); p.ad = CFG.AUTO_FEED_T;
-    return ev(s, { t: 'fuel', pid: p.id, n: Math.round(s.fire.fuel - was), relit: false, sticks: 1, fromChest: 0, auto: 1 });
-  }
-  if (dist(p, CFG.CHEST) >= 2.3) return;
-  const night = s.phase === 'night', full = bagSlots(p.inv) >= bagCap(p), moved = {};
-  for (const k of RES) { if (!(p.inv[k] > 0) || k === 'berry') continue; if (!(k === 'stone' || k === 'cloth' || (full && !night && k === 'stick'))) continue;
-    const m = Math.min(p.inv[k], chestFree(s, k)); if (m > 0) { s.chest[k] += m; p.inv[k] -= m; moved[k] = m; } }
-  if (Object.keys(moved).length) { p.ad = CFG.AUTO_DEP_T; ev(s, { t: 'deposit', pid: p.id, moved, full: false, auto: 1 }); }
-}
+// v0.10.5 (решение ГД): автоподачи веток в костёр и автосдачи в сундук НЕТ ни днём, ни ночью — всё кнопками «В костёр» / «В сундук» (§24, баланс v0.8.13).
+//   Правило QA11-01 снято. fireUpgPaid остаётся только как признак «улучшение доступно и оплачено» (клиент пульсирует кнопкой «Крафт»).
 // Движение питомца (то же на сервере и в клиентском предсказании своего питомца в коопе)
 export function moveP(s, p, dt, OR = openR(s)) {
   const P = PETS[p.pet]; const spd = CFG.SPEED * P.speed * (p.hunger <= 0 ? .8 : 1), k = 1 - Math.exp(-12 * dt);
@@ -415,13 +393,13 @@ function stepEnemy(s, e, dt, g, LR) {
     honk(s, e, ps, df - (s.fire.lv === 3 ? 2 : 1.7), sp);
     const d = moveTo(s, e, 0, 0, sp, dt); e.st = d < (s.fire.lv === 3 ? 2 : 1.7) ? 'blow' : 'go';
     // v0.8 (§10): урон 1,5 / 2,5 / 3,5 ед/с; дует до толчка, но не дольше 8 с (ночи 1–3) / 20 с (10–12); 4–9 — без лимита, как v0.7.0
-    if (e.st === 'blow' && s.fire.fuel > 0) { s.fire.fuel = Math.max(0, s.fire.fuel - mistDmg(s.night) * g); if ((e.cd -= dt) <= 0) { e.cd = 1.2; ev(s, { t: 'blow', id: e.id }); }
+    if (e.st === 'blow' && s.fire.fuel > 0) { s.fire.fuel = Math.max(0, s.fire.fuel - mistDmg(s.night) * blowMul(s) * g); if ((e.cd -= dt) <= 0) { e.cd = 1.2; ev(s, { t: 'blow', id: e.id }); }
       const mb = mistMaxBlow(s.night); if (mb && (e.bt = (e.bt || 0) + g) >= mb) { e.leave = true; ev(s, { t: 'tired', k: 'mist', id: e.id, x: e.x, z: e.z }); } }
   } else if (e.k === 'moth') { // лунный мотылёк: летит на свет, садится на костёр и окутывает пламя
     if (nb) { e.lit += dt; if (e.lit > .3) { e.dead = 1; ev(s, { t: 'poof', k: 'moth', x: e.x, z: e.z }); return; } } else e.lit = Math.max(0, e.lit - dt);
     if (e.st !== 'land') honk(s, e, ps, df - 1.1, 2.1);
     const tx = Math.cos(e.ph) * .5, tz = Math.sin(e.ph) * .5, d = moveTo(s, e, tx, tz, e.st === 'land' ? .3 : 2.1, dt, 30); e.ph += dt * .8;
-    if (d < 1.1 && s.fire.fuel > 0) { if (e.st !== 'land') ev(s, { t: 'mothLand', id: e.id }); e.st = 'land'; e.y = Math.max(1.25, e.y - dt * 2); s.fire.fuel = Math.max(0, s.fire.fuel - CFG.MOTH_DMG * g); }
+    if (d < 1.1 && s.fire.fuel > 0) { if (e.st !== 'land') ev(s, { t: 'mothLand', id: e.id }); e.st = 'land'; e.y = Math.max(1.25, e.y - dt * 2); s.fire.fuel = Math.max(0, s.fire.fuel - CFG.MOTH_DMG * blowMul(s) * g); }
     else { e.st = 'go'; e.y = 1.8 + Math.sin(s.t * 3 + e.id) * .4; }
   } else if (e.k === 'crow') { // сонный ворон: садится на сундук или костёр и таскает запасы
     // v0.8.1 (§11.6): во всех ночах улетает насовсем только после толчка либо через 15 с у цели, подход не спугивает;
@@ -433,17 +411,17 @@ function stepEnemy(s, e, dt, g, LR) {
     if (e.st !== 'peck') honk(s, e, ps, hyp(e.x - T.x, e.z - T.z) - .3, 4);
     const d = moveTo(s, e, T.x, T.z, 4, dt, 30); e.y = d > 3 ? Math.min(4, e.y + dt * 2) : Math.max(onChest ? 1.1 : 1.3, e.y - dt * 3);
     if (d < .3 && (e.pt = (e.pt || 0) + g) >= CFG.CROW_STAY) { e.leave = true; ev(s, { t: 'tired', k: 'crow', id: e.id, x: e.x, z: e.z }); return; }
-    if (d < .3) { e.st = 'peck'; if ((e.cd -= g) <= 0) { e.cd = 2.5; if (chestHas) { const ks = RES.filter(k => s.chest[k] > 0), k = ks[Math.floor(rand(s) * ks.length)]; s.chest[k]--; ev(s, { t: 'steal', k, x: e.x, z: e.z }); } else if (!early && s.fire.fuel > 0) { s.fire.fuel = Math.max(0, s.fire.fuel - 4); ev(s, { t: 'peck', x: e.x, z: e.z }); } } }
-  } else if (e.k === 'moose') { // Лунный Лось: держится у края света, пугает во тьме, задувает слабый костёр
-    e.cd -= dt; const late = s.night >= 7, weak = s.fire.fuel / fireMax(s) < .15;
+    if (d < .3) { e.st = 'peck'; if ((e.cd -= g) <= 0) { e.cd = 2.5; if (chestHas) { const ks = RES.filter(k => s.chest[k] > 0), k = ks[Math.floor(rand(s) * ks.length)]; s.chest[k]--; ev(s, { t: 'steal', k, x: e.x, z: e.z }); } else if (!early && s.fire.fuel > 0) { s.fire.fuel = Math.max(0, s.fire.fuel - 4 * blowMul(s)); ev(s, { t: 'peck', x: e.x, z: e.z }); } } }
+  } else if (e.k === 'moose') { // Лунный Лось: держится у края света, пугает во тьме. v0.10.5 §26: порог «ниже 15 % — идёт к костру» перевёрнут — к гаснущему костру не идёт, а если уже дул, уходит.
+    e.cd -= dt; const late = s.night >= 7, weak = fireWeak(s);
     // на этапе 7–12 Лось чуть дольше не отступает от одного фонарика; два фонарика — сразу
     if (nb) { e.lit += dt; if (e.st !== 'flee' && (nb >= 2 || e.lit > (late ? .8 : 0))) { e.st = 'flee'; e.tt = 3; ev(s, { t: 'mooseLit', x: e.x, z: e.z }); } } else e.lit = Math.max(0, e.lit - dt * .5);
-    if (e.st !== 'blow') e.honk = 0;   // §15 п.6: отступил/отвлёкся — при следующем заходе к костру гусь гогочет снова
+    if (e.st !== 'blow') e.honk = 0;   // §15 п.6: отступил/отвлёкся — при следующем заходе гусь гогочет снова
     if (e.st === 'flee') { e.tt -= dt; moveTo(s, e, rx * 30, rz * 30, 2.6, dt); if (e.tt <= 0) { e.st = 'go'; e.lit = 0; } return; }
-    if (df < LR - 1 && !weak) { moveTo(s, e, rx * 30, rz * 30, 2.2, dt); e.st = 'shy'; return; }
+    if (weak && e.st === 'blow') { e.leave = true; e.st = 'go'; moveTo(s, e, rx * 30, rz * 30, 4, dt, 40); return; }   // пощада: уже дул у гаснущего костра — уходит, не продолжает дуть
+    if (df < LR - 1) { moveTo(s, e, rx * 30, rz * 30, 2.2, dt); e.st = 'shy'; return; }
     const prey = ps.filter(p => hyp(p.x, p.z) > LR && hyp(p.x - e.x, p.z - e.z) < (PETS[p.pet].loud || 8)).sort((a, b) => hyp(a.x - e.x, a.z - e.z) - hyp(b.x - e.x, b.z - e.z))[0];
-    if (weak) { honk(s, e, ps, df - 1.8, 1.4);   /* §15 п.6: гусь гогочет и на Лося, идущего к лагерю, — тоже за 5 с */ const d = moveTo(s, e, rx * 1.8, rz * 1.8, 1.4, dt); e.st = 'blow'; if (d < .4 && s.fire.fuel > 0) s.fire.fuel = Math.max(0, s.fire.fuel - 4 * g); }
-    else if (prey && e.cd <= 0) { const d = moveTo(s, e, prey.x, prey.z, 2.4, dt); e.st = 'hunt'; if (d < 2.2) { prey.str = Math.max(0, prey.str - 27); e.cd = 6; ev(s, { t: 'scare', pid: prey.id, x: e.x, z: e.z }); } }
+    if (prey && e.cd <= 0) { const d = moveTo(s, e, prey.x, prey.z, 2.4, dt); e.st = 'hunt'; if (d < 2.2) { prey.str = Math.max(0, prey.str - 27); e.cd = 6; ev(s, { t: 'scare', pid: prey.id, x: e.x, z: e.z }); } }
     else { const want = Math.max(LR, 3) + (s.wx.special ? 1.2 : late ? 1.5 : 4); const a = Math.atan2(e.z, e.x) + e.orbit * dt * (s.wx.special ? .12 : .06); moveTo(s, e, Math.cos(a) * want, Math.sin(a) * want, .9, dt); e.st = 'watch'; }
   }
 }

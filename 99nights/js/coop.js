@@ -3,8 +3,8 @@
 // Сервер авторитарен (тот же sim.js). Клиент шлёт команды; свой питомец — предсказание (SIM.moveP) с мягкой коррекцией,
 // чужие питомцы и враги — интерполяция по буферу снимков (~120 мс назад). Мир (узлы, сундук, постройки, рюкзаки) — сообщением 'world'.
 // v0.8.2: компактный дельта-протокол (js/netproto.js): snap/world несут только изменения; полное состояние — 'start'/'resync'.
-import * as SIM from './sim.js?v=0.10.4';
-import * as NP from './netproto.js?v=0.10.4';
+import * as SIM from './sim.js?v=0.10.5';
+import * as NP from './netproto.js?v=0.10.5';
 const { PETS, STAGES } = SIM;
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -56,7 +56,7 @@ export function initCoop(G, url, players) {
   }
   async function reconnect(tok, tries = 6) {
     if (!tok) return false; if (st.active) G.hint('Связь пропала — переподключаемся…', 3, true);
-    for (let i = 0; i < tries; i++) { try { const c = await client(); const r = await c.reconnect(tok); st.wait = true; attach(r); r.send('resync'); G.hint('Снова в игре', 1.5); return true; } catch (e) { await new Promise(r => setTimeout(r, 800 + i * 700)); } }
+    for (let i = 0; i < tries; i++) { try { const c = await client(); const r = await c.reconnect(tok); st.wait = true; attach(r); r.send('resync'); return true; } catch (e) { await new Promise(r => setTimeout(r, 800 + i * 700)); } }
     sessionStorage.removeItem(RT_KEY); const was = st.active; st.active = false; hud(false); if (was) { G.sessionEnd(false, 'connection_lost'); G.showNet('lost'); } return false;
   }
 
@@ -65,10 +65,11 @@ export function initCoop(G, url, players) {
     if (cont && G.S && G.S.ev.length) G.handleEvents();   // QA8-01: в том же тике сервер прислал 'ev' (рассвет ночи 6, stageWin) и 'stage' — разбираем их до замены мира
     const s = SIM.deserialize(snap); G.setPID(st.room.sessionId); G.initWorld(s); s.timeScale = 1; st.snaps = []; st.enemies.clear(); st.nodeMap = new Map(s.nodes.map(n => [n.id, n])); st.cur = NP.makeCur(s);
     for (const e of s.enemies) st.enemies.set(e.id, e);
-    st.active = true; G.startPlay(); hud(true); for (const [, t] of st.tags) t.parent && t.parent.remove(t); st.tags.clear();
+    const keepBn = cont ? G.msg.banner : null;   // баннер утра («Ночь 6 пережита +25») переживает пересборку мира
+    st.active = true; G.startPlay(); if (keepBn) G.msg.banner = keepBn; hud(true); for (const [, t] of st.tags) t.parent && t.parent.remove(t); st.tags.clear();
     const n = Object.keys(s.players).length;
-    if (cont) G.toast('Шесть ночей позади!', 'Лагерь и рюкзаки с вами · впереди ночи 7–12');
-    else if (!st.started) { G.clearToasts(); G.toast('Игра на ' + n + ' игроков', 'Ночь ' + s.night + ' из ' + SIM.CFG.MVP_NIGHTS + ' · держите костёр вместе'); }
+    if (cont) { /* v0.10.5: баннер утра уже сказал «Ночь 6 пережита» — второго текста нет */ }
+    else if (!st.started) { G.clearToasts(); }
     if (!st.started) { st.started = true; G.sessionStart('coop', n, { room: match || (st.lobby && st.lobby.code) || '' }); }
   }
   function onSnap(m) {
