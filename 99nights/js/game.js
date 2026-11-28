@@ -2,10 +2,10 @@
 //   число игроков приходит из меню Тапышей (?players=1|2|4), итог игры уходит хосту событиями (см. EMBED.md).
 // Вся игровая логика — в js/sim.js (чистое сериализуемое состояние + команды), клиент её только рисует.
 import * as THREE from 'three';
-import { ASSETS, PET_MODELS } from './assets.js?v=0.10.6';
-import * as SIM from './sim.js?v=0.10.6';
-import { GameSfx } from './sfx.js?v=0.10.6';
-import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.10.6';
+import { ASSETS, PET_MODELS } from './assets.js?v=0.10.7';
+import * as SIM from './sim.js?v=0.10.7';
+import { GameSfx } from './sfx.js?v=0.10.7';
+import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.10.7';
 const { CFG, PETS, RECIPES, STAGES } = SIM;
 
 // ---------- параметры ----------
@@ -17,7 +17,7 @@ const DEBUG = Q.get('debug') === '1';
 const NOADAPT = Q.has('noadapt');
 // QA-флаг (только вместе с ?debug=1): night=N — сразу соло в ночь N (1–12) со стартовым набором этой части игры
 const QA_NIGHT = DEBUG && Q.has('night') ? Math.max(1, Math.min(12, Math.floor(+Q.get('night')) || 1)) : 0;
-const VERSION = '0.10.6';
+const VERSION = '0.10.7';
 // v0.9 (решение владельца): игра на 1, 2 или 4 игроков; число — из меню Тапышей: ?players=1|2|4, нет или другое значение → 1. Трёх нет.
 const PLAYERS = ['1', '2', '4'].includes(Q.get('players')) ? +Q.get('players') : 1;
 const TUT_KEY = '99n_tut', MUTE_KEY = '99n_mute'; let PID = 'p1';   // в localStorage — только «обучение пройдено» и звук; прогресса ночей нет
@@ -415,7 +415,7 @@ let ZZ_TEX = null, BEAM = null;
 // SlotAccent (узелок) не трогаем; геометрия запекается с цветами вершин один раз на цвет, материал — общий питомцев (ночная обводка). +1 draw call на питомца.
 const SCARF_AT = { raccoon: [.47, 1], capybara: [.47, 1.05], dragon: [.48, 1], goose: [.50, .95] }; let scarfP = null; const scarfGeo = {};
 // v0.8: модели художника обновляются под тем же именем — версия в URL, чтобы кэш браузера/Pages не отдавал старые .glb
-function vu(u) { return u + '?v=0.10.6'; }
+function vu(u) { return u + '?v=0.10.7'; }
 function loadScarf() { return scarfP || (scarfP = getLoader().then(L => L.loadAsync(vu('models/art/slot_scarf.glb'))).then(g => { const root = g.scene; root.updateMatrixWorld(true); const ms = []; root.traverse(o => { if (o.isMesh) ms.push(o); }); return { root, ms }; })); }
 function scarfMesh(sc, petK, color) { let g = scarfGeo[color];
   if (!g) { for (const o of sc.ms) if (o.material.name === 'SlotColor') o.material.color = new THREE.Color(color); g = scarfGeo[color] = bakePetMeshes(sc.ms, new THREE.Matrix4().copy(sc.root.matrixWorld).invert()).geometry; }
@@ -649,20 +649,31 @@ function hudBoxes(skip) { const ids = ['top', 'inv', 'pause', 'muteH', 'jbase', 
 function faceTut(snap) { if (!TUT.on || !S) return; const at = TUT_STEPS[Math.min(TUT.i, TUT_STEPS.length - 1)].at(); if (!at || at.btn || at.x == null) return;
   const p = me(), dx = at.x - p.x, dz = at.z - p.z; if (Math.hypot(dx, dz) < .4) return; cam.yaw = Math.atan2(-dx, -dz);
   if (!snap) return; const cp = Math.cos(cam.pitch), d = cam.dist; camera.position.set(p.x + Math.sin(cam.yaw) * cp * d, 1.1 + Math.sin(cam.pitch) * d, p.z + Math.cos(cam.yaw) * cp * d); cam.look.set(p.x, 1.1, p.z); cam.eff = d; camera.lookAt(cam.look); }
+function edgeArrowPos(dx, dy) {   // v0.10.7 QA15-01: стрелка у края, обходит HUD (#tut, джойстик, кнопки)
+  const w = innerWidth, h = innerHeight, boxes = hudBoxes(), half = 22, pad = 28, L = pad + half, T = pad + half, R = w - pad - half, B = h - pad - half, step = 8;
+  const hits = (x, y) => { const a = { l: x - half, t: y - half, r: x + half, b: y + half }; for (const b of boxes) if (a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t) return true; return false; };
+  const pts = []; for (let x = L; x <= R; x += step) { pts.push([x, T]); pts.push([x, B]); } for (let y = T; y <= B; y += step) { pts.push([L, y]); pts.push([R, y]); }
+  const ang = Math.atan2(dy, dx); let best = null, bestD = 1e9;
+  for (const [x, y] of pts) { if (hits(x, y)) continue; const a = Math.atan2(y - h / 2, x - w / 2), d = Math.abs(Math.atan2(Math.sin(a - ang), Math.cos(a - ang))); if (d < bestD) { bestD = d; best = [x, y]; } }
+  if (!best) best = [w / 2, Math.max(T + 40, Math.min(B - 40, h * .42))];
+  return { px: best[0], py: best[1], ang: Math.atan2(dy, dx) * 180 / Math.PI + 90 }; }
+function placeEdgeArrow(el, dx, dy, onScr) { if (onScr) { el.classList.add('hide'); return; } const p = edgeArrowPos(dx, dy); el.classList.remove('hide'); el.style.transform = `translate(${p.px.toFixed(1)}px,${p.py.toFixed(1)}px) translate(-50%,-50%) rotate(${p.ang.toFixed(1)}deg)`; }
 function updTutArrow() { const el = $('tArrow'); if (!el) return; if (!TUT.on || mode !== 'play' || !S || S.result) { el.classList.add('hide'); return; }
   const at = TUT_STEPS[Math.min(TUT.i, TUT_STEPS.length - 1)].at(); if (!at || at.btn || at.x == null) { el.classList.add('hide'); return; }
   const y = at.y == null ? (at.x === 0 && at.z === 0 ? 3.4 : 2.5) : at.y; _v.set(at.x, y, at.z).project(camera);
   const w = innerWidth, h = innerHeight, cx = w / 2, cy = h / 2; let nx = _v.x, ny = _v.y; if (_v.z > 1) { nx = -nx; ny = -ny; } const dx = nx * cx, dy = -ny * cy;
-  if (_v.z <= 1 && Math.abs(dx) < cx - 46 && Math.abs(dy) < cy - 130) { el.classList.add('hide'); return; }
-  const mx = cx - 30, my = cy - 150, k = Math.min(mx / Math.max(1e-3, Math.abs(dx)), my / Math.max(1e-3, Math.abs(dy)), 1e9), px = cx + dx * k, py = cy + dy * k + 10, ang = Math.atan2(dy, dx) * 180 / Math.PI + 90;
-  el.classList.remove('hide'); el.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) translate(-50%,-50%) rotate(${ang.toFixed(1)}deg)`; }
+  placeEdgeArrow(el, dx, dy, _v.z <= 1 && Math.abs(dx) < cx - 46 && Math.abs(dy) < cy - 130); }
 
 const MSG = { clock: 0, t: 0, log: [], cur: null, q: [], seen: {}, st: {}, stc: null, banner: null, bnQ: [], lineKey: '', lblKey: '', lineTimer: 0, shown: '', anch: null,
-  say(text, o = {}) { const { key = text, prio = 4, dur = 2.4, warn = false, ok = null, rate = 20, cut = false } = o, t = this.clock;
+  say(text, o = {}) { const { key = text, prio = 4, dur = 2.4, warn = false, ok = null, rate = 20, cut = false, keep = false } = o, t = this.clock;
     if (rate && this.seen[key] != null && t - this.seen[key] < rate) return false;
-    const m = { text, key, prio, dur, warn, ok, at: t, cut };
-    if (cut) { this.banner = null; this.bnQ.length = 0; this.show(m); return true; }   // v0.10.6 §26: любую надпись перебивает только «Связь пропала…»
-    if (this.cur && this.cur.until > t) { if (!this.q.some(x => x.key === key) && this.q.length < 3) this.q.push(m); return 'queued'; }
+    const m = { text, key, prio, dur, warn, ok, at: t, cut, keep };
+    if (cut) { this.banner = null; this.bnQ.length = 0; this.show(m); return true; }   // любую надпись перебивает только «Связь пропала…»
+    const last = this.q.length ? this.q[this.q.length - 1] : (this.cur && this.cur.until > t ? this.cur : null);
+    if (last && last.key === m.key) return 'merged';   // v0.10.7: одинаковые события подряд склеиваются
+    if (this.cur && this.cur.until > t) {
+      if (this.q.length >= 3) { const i = this.q.findIndex(x => !x.keep); if (i >= 0) this.q.splice(i, 1); else if (!m.keep) return 'dropped'; }   // очередь полна: выпадает самый старый пинг; ошибку чата и имя крафта не теряем
+      this.q.push(m); return 'queued'; }
     this.show(m); return true; },
   show(m) { this.cur = { ...m, until: this.clock + m.dur }; this.seen[m.key] = this.clock; },
   banner_(html, dur = 2) { const b = { html, text: html.replace(/<[^>]+>/g, ''), dur, until: 0 };
@@ -670,7 +681,7 @@ const MSG = { clock: 0, t: 0, log: [], cur: null, q: [], seen: {}, st: {}, stc: 
     b.until = this.clock + dur; this.banner = b; this.seen['banner'] = this.clock; this.log.push(b.text); if (this.log.length > 60) this.log.shift(); },
   reset() { this.cur = null; this.q.length = 0; this.banner = null; this.bnQ.length = 0; this.seen = {}; this.st = {}; this.stc = null; this.t = 0; },
   pump() { const t = this.clock; if (this.cur && this.cur.until <= t) this.cur = null;
-    for (let i = this.q.length - 1; i >= 0; i--) if (t - this.q[i].at > 5 || (this.q[i].ok && !this.q[i].ok())) this.q.splice(i, 1);
+    for (let i = this.q.length - 1; i >= 0; i--) { const wait = this.q[i].keep ? 10 : 5; if (t - this.q[i].at > wait || (this.q[i].ok && !this.q[i].ok())) this.q.splice(i, 1); }   // v0.10.7: крафт и ошибка чата ждут до 10 с, пинг — 5 с
     if (!this.cur && this.q.length) { let k = 0; for (let i = 1; i < this.q.length; i++) if (this.q[i].prio < this.q[k].prio) k = i; this.show(this.q.splice(k, 1)[0]); } },
   render(st) { const now = this.clock, tut = $('tut'), tb = $('tutT'), lbl = $('tutLbl'), tst = $('toast');
     if (this.banner && this.banner.until <= now) { this.banner = null; if (this.bnQ.length) { const n = this.bnQ.shift(); n.until = now + n.dur; this.banner = n; this.seen['banner'] = now; this.log.push(n.text); if (this.log.length > 60) this.log.shift(); } }
@@ -700,7 +711,10 @@ const MSG = { clock: 0, t: 0, log: [], cur: null, q: [], seen: {}, st: {}, stc: 
     lbl.className = lbl.className.replace(/\b(dn|lf|wd)\b/g, '').trim() + ' ' + (dir === 'left' ? 'lf' : 'dn');
     lbl.style.transform = dir === 'left' ? `translate(${x}px,${y}px) translate(-100%,-50%)` : `translate(${x}px,${y}px) translate(-50%,-100%)`; } };
 // старые вызовы (coop.js, тесты) — тонкие обёртки над диспетчером
-function hint(t, dur = 2.2, warn = false, prio = 0, ok = null) { const cut = typeof t === 'string' && t.startsWith('Связь пропала'); return MSG.say(t, { dur, warn, ok, prio: cut ? 0 : (warn ? 2 : 4), rate: 0, cut }) !== false; }
+function hint(t, dur = 2.2, warn = false, prio = 0, ok = null) {
+  const o = dur && typeof dur === 'object' ? { dur: 2.2, warn: false, prio: 4, ok: null, keep: false, ...dur } : { dur, warn, prio: warn ? 2 : 4, ok, keep: false };
+  const cut = typeof t === 'string' && t.startsWith('Связь пропала');
+  return MSG.say(t, { dur: o.dur, warn: !!o.warn, ok: o.ok, prio: cut ? 0 : o.prio, rate: 0, cut, keep: !!o.keep }) !== false; }
 function toast(t, sub, dur) { MSG.banner_(t, (dur || 2600) / 1000); }
 function clearToasts() { MSG.cur = null; MSG.q.length = 0; MSG.banner = null; }
 const hintLog = MSG.log, hintQ = MSG.q;
@@ -765,7 +779,9 @@ function stateCalc() {
   if (TUT.on) { const st = TUT_STEPS[Math.min(TUT.i, TUT_STEPS.length - 1)], at = st.at(); return { key: 'tut:' + st.id, text: st.t, prio: 3.5, anchor: at ? (at.btn ? { btn: at.btn, dir: at.dir } : { x: at.x, z: at.z, y: (at.x === 0 && at.z === 0 ? 3.4 : 2.5) }) : null }; }
   const tk = target && !target.full && !target.closed ? target.kind : null;   // 4: действие у костра
   if (tk === 'fuel' && stWin('feed', true)) return { key: 'feed', text: 'Ветки в костёр', prio: 4 }; if (tk !== 'fuel') stWin('feed', false);
-  if (!TUT.on && S.night >= 2 && stWin('upg', !night && S.fire.fuel > 0 && fr >= .25 && SIM.fireUpgPaid(S, p), 3, 60)) return { key: 'upg', text: 'Улучши костёр', prio: 5 };   // v0.10.6 §26: не в день 1 и не во время обучения; 3 с, не чаще раза в 60 с
+  if (!TUT.on && S.night >= 2) {   // v0.10.7: 3 с с момента, когда текст реально виден (после баннера утра); 60 с — от этого показа
+    const upgOn = !night && S.fire.fuel > 0 && fr >= .25 && SIM.fireUpgPaid(S, p), r = MSG.st.upg || (MSG.st.upg = { on: false, shownAt: -1e9 }), bnr = MSG.banner && MSG.banner.until > MSG.clock;
+    if (!upgOn) r.on = false; else { r.on = true; if (!bnr) { if (MSG.clock - r.shownAt >= 60) r.shownAt = MSG.clock; if (MSG.clock - r.shownAt < 3) return { key: 'upg', text: 'Улучши костёр', prio: 5 }; } } }
   // 6: цель дня
   if (S.fire.fuel <= 0) return night ? null : { key: 'goal:out', text: 'Разожги костёр', prio: 6 };
   if (night) return null;
@@ -794,9 +810,7 @@ function updEnemyArrow() { const el = $('eArrow'), e = S && mode === 'play' && !
   if (!e) { el.classList.add('hide'); return; }
   _v.set(e.x, 1, e.z).project(camera); let nx = _v.x, ny = _v.y; if (_v.z > 1) { nx = -nx; ny = -ny; if (Math.abs(nx) < .05 && Math.abs(ny) < .05) ny = -1; }
   const w = innerWidth, h = innerHeight, cx = w / 2, cy = h / 2, dx = nx * cx, dy = -ny * cy;
-  if (_v.z <= 1 && Math.abs(dx) < cx - 46 && Math.abs(dy) < cy - 130) { el.classList.add('hide'); return; }   // враг на экране — стрелка не нужна
-  const mx = cx - 30, my = cy - 150, k = Math.min(mx / Math.max(1e-3, Math.abs(dx)), my / Math.max(1e-3, Math.abs(dy)), 1e9), px = cx + dx * k, py = cy + dy * k + 10, ang = Math.atan2(dy, dx) * 180 / Math.PI + 90;
-  el.classList.remove('hide'); el.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) translate(-50%,-50%) rotate(${ang.toFixed(1)}deg)`; }
+  placeEdgeArrow(el, dx, dy, _v.z <= 1 && Math.abs(dx) < cx - 46 && Math.abs(dy) < cy - 130); }   // враг на экране — стрелка не нужна; иначе у края, обходит HUD
 
 // Звёздочки: одна за каждое пережитое утро (п. 3.6, лёгкая часть). DOM — только когда число меняется; новая звезда проявляется плавно.
 $('stars').innerHTML = Array.from({ length: CFG.MVP_NIGHTS }, () => '<i>★</i>').join('');
@@ -861,7 +875,7 @@ function handleEvents() {
       case 'full': bump('bag'); $('iv_bag').classList.add('full'); sfx.play('ui', { kind: 'timeout' }); break;   // v0.10.5: «Рюкзак полон» — красная плашка рюкзака вместо текста
       case 'fuel': floatText(icoTxt('fire', e.n), 0, 2.4, 0); if (!e.relit) GOAL.fed += e.sticks || 1; burst(0, 1, 0, '#ffb13b', 8, 1.8); fireFx.burst(); FB.fire = 1; buzz(10); TUT.on && TUT.ev('fuel', e); sfx.play('fire', { kind: e.relit ? 'ignite' : 'feed' }); break;
       case 'deposit': { floatText(Object.entries(e.moved).map(([k, n]) => icoTxt(k, n)).join(' '), CFG.CHEST.x, 1.8, CFG.CHEST.z); TUT.on && TUT.ev('deposit', e); burst(CFG.CHEST.x, 1, CFG.CHEST.z, '#ffd36b', 8, 1.5); sfx.play('chest', { kind: 'in' }); break; }
-      case 'craft': { MSG.say(e.name, { prio: 4, dur: 2.2, rate: 0 }); const p = me(); burst(p.x, 1, p.z, '#ffd36b', 10, 2);
+      case 'craft': { MSG.say(e.name, { prio: 4, dur: 2.2, rate: 0, keep: true }); const p = me(); burst(p.x, 1, p.z, '#ffd36b', 10, 2);
         if (e.id === 'fire2' || e.id === 'fire3') { sfx.play('fire', { kind: 'upgrade' }); fireFx.burst(); FB.fire = 1.5; } else sfx.play('craft'); buzz(25); syncBuilds(S); renderRecipes(); TUT.on && TUT.ev('craft', e); break; }
       case 'eat': sfx.play('eat', { item: e.k === 'pie' ? 'pie' : 'berries' }); break;
       case 'msg': { if (e.full && e.pid !== PID) break; if (e.full) break;   /* v0.10.5: «Костёр полный» / «Ночью сундук закрыт» — без текста: серая «В костёр», пульс «В сундук», замок на сундуке */
@@ -949,7 +963,7 @@ function readInput() {
 
 // ---------- камера: сзади питомца, мягко доворачивает за ним ----------
 // v0.7: камера чуть ниже и ближе (на 390×844 питомец крупнее, видно горизонт и врагов), смотрит немного вперёд по ходу
-const cam = { yaw: 0, pitch: .55, dist: 7.0, eff: 7.0, look: new THREE.Vector3(0, 1, 3), lead: new THREE.Vector3(), shake: 0 };
+const cam = { yaw: 0, pitch: .55, dist: 9, eff: 9, look: new THREE.Vector3(0, 1, 3), lead: new THREE.Vector3(), shake: 0 };   // v0.10.7: чуть дальше, верхушки деревьев ниже панели ≥20 px, костёр в кадре; наклон тот же
 function shake(a) { cam.shake = Math.min(.5, Math.max(cam.shake, a)); }
 // ---------- окклюзия камеры (как в Roblox): деревья/кусты/камни между камерой и питомцем становятся полупрозрачными,
 // а если камера «влезла» в крону/куст — плавно подъезжает ближе. Проверка дешёвая: отрезок камера→питомец против
@@ -1066,12 +1080,15 @@ function frame(dt) {
   const moveAmt = readInput(); if (input.hold && me().cd <= 0 && cmdQ.length === 0) send({ t: 'act' });
   if (COOP && COOP.active()) { cmdQ.length = 0; COOP.frame(dt); handleEvents(); if (mode !== 'play') return; }   // кооп: мир с сервера, свой питомец — предсказание
   else { acc += dt; let n = 0; while (acc >= STEP && n < 5) { for (let k = 0; k < FAST; k++) { SIM.step(S, STEP, k ? [] : cmdQ.splice(0)); handleEvents(); if (mode !== 'play') return; } acc -= STEP; n++; } if (n >= 5) acc = 0; }
+  if (S) { for (const n of S.nodes) if (NV.sig.get(n.id) !== nodeSig(n)) { syncNodes(S, true); break; } }   // v0.10.7: меш сразу следует за sim (пень, если alive=false), не ждёт события
   if ((frame.nsT = (frame.nsT || 0) - dt) <= 0) { frame.nsT = .2; const c = camera.position, q = camera.quaternion, cs = c.x.toFixed(1) + c.z.toFixed(1) + q.y.toFixed(2) + q.w.toFixed(2) + q.x.toFixed(2);
     syncNodes(S, cs !== frame.camSig); frame.camSig = cs; }   // страховка (узлы, изменённые не событием, отрастание, тесты) + пересборка при движении камеры
   if (SHAKE.size) { for (const [id, sh] of SHAKE) { if (sh - dt <= 0) SHAKE.delete(id); else SHAKE.set(id, sh - dt); } syncNodes(S, true); }
   updFlash(dt);
   syncPlayers(S, dt); syncEnemies(S, dt); updCamera(dt, moveAmt);
   if ((tgtT -= dt) <= 0) { tgtT = .08; target = SIM.context(S, PID); updActBtn(); }
+  if (target && target.id != null) { const n = S.nodes.find(q => q.id === target.id); const dead = !n || ((target.kind === 'tree' || target.kind === 'branch' || target.kind === 'stone') && !n.alive) || (target.kind === 'bush' && !n.berry) || (target.kind === 'stump' && !n.loot);
+    if (dead) { target = SIM.context(S, PID); updActBtn(); } }
   if (target && target.kind !== 'bench') { marker.visible = true; let tx = target.x, tz = target.z; if (target.kind === 'push') { const e = S.enemies.find(q => q.id === target.id); if (e) { tx = e.x; tz = e.z; } } marker.position.x = tx; marker.position.z = tz; marker.scale.setScalar((target.kind === 'fuel' ? 1.6 : target.kind === 'deposit' ? 1.2 : 1) * (1 + Math.sin(performance.now() * .008) * .06)); marker.material.color.set(target.kind === 'push' ? 0xff6b7f : 0xffffff); } else marker.visible = false;
   applyLight(nightness(), dt); animFire(dt); updWeather(dt); stars.position.copy(camera.position); syncAudio();
   { const p = me(), sp = Math.hypot(p.vx, p.vz); if (sp > 1.2 && (frame.stepT = (frame.stepT || 0) - dt * sp / 4.4) <= 0) { frame.stepT = .34; const r = Math.hypot(p.x, p.z); sfx.play('step', { surface: r < 2.6 ? 'stone' : 'grass' }); } }
@@ -1117,7 +1134,7 @@ function stageWin() { const r = S.result || {};
   if (!r.mvpEnd) { if (S.mode === 'solo') { SIM.continueNextStage(S); /* v0.10.6: второй баннер «Этап пройден +100» ставится в очередь из события stageWin */ } return; }   // кооп: тост — по сообщению 'stage' (coop.js)
   clearToasts(); mode = 'over'; input.hold = false; openCraft(false); sfx.play('win'); const solo = S.mode === 'solo';
   $('winT').textContent = 'Все ' + CFG.MVP_NIGHTS + ' ночей пережиты!';
-  $('winS').innerHTML = `Утро после ${r.night}-й ночи, костёр горит.<br><span class="coin">${IC.coin}</span> за игру: ${r.coins || 0}` + (solo ? '' : '<br>Новая игра — из меню Тапышей.');
+  $('winS').innerHTML = `Утро после ${r.night}-й ночи, костёр горит.<br>Этап пройден <span class="coin">${IC.coin}</span>+100<br><span class="coin">${IC.coin}</span> за игру: ${r.coins || 0}` + (solo ? '' : '<br>Новая игра — из меню Тапышей.');
   $('bAgain2').classList.toggle('hide', !solo); only('winOv'); updStars(); updGoal(true); sessionEnd(true, 'all_nights');
 }
 $('bAgain').onclick = () => startSolo(); $('bAgain2').onclick = () => startSolo();
@@ -1185,7 +1202,7 @@ const API = { get msg() { return MSG; }, get S() { return S; }, setS: v => { S =
   initWorld, startPlay, only, toast, hint, showNet, idle, handleEvents, syncNodes, syncBuilds, sessionStart, sessionEnd, clearToasts, PLAYERS, PV, scene, camera, THREE, sfx, IC, me, input, setPause };
 (async () => {
   idle(); only('loading'); loop();
-  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.10.6') : null;
+  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.10.7') : null;
   const assetsP = loadStaticAssets().catch(e => console.warn('assets', e.message));
   try { await Promise.race([loadPet(pet), new Promise(r => setTimeout(r, 6000))]); } catch (e) { console.warn('pet', e.message); }
   await Promise.race([assetsP, new Promise(r => setTimeout(r, 8000))]); prewarm(); $('loading').classList.add('hide'); window.__g.ready = true;
