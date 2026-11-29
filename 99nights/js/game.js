@@ -2,10 +2,10 @@
 //   число игроков приходит из меню Тапышей (?players=1|2|4), итог игры уходит хосту событиями (см. EMBED.md).
 // Вся игровая логика — в js/sim.js (чистое сериализуемое состояние + команды), клиент её только рисует.
 import * as THREE from 'three';
-import { ASSETS, PET_MODELS } from './assets.js?v=0.10.7';
-import * as SIM from './sim.js?v=0.10.7';
-import { GameSfx } from './sfx.js?v=0.10.7';
-import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.10.7';
+import { ASSETS, PET_MODELS } from './assets.js?v=0.10.8';
+import * as SIM from './sim.js?v=0.10.8';
+import { GameSfx } from './sfx.js?v=0.10.8';
+import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.10.8';
 const { CFG, PETS, RECIPES, STAGES } = SIM;
 
 // ---------- параметры ----------
@@ -17,7 +17,7 @@ const DEBUG = Q.get('debug') === '1';
 const NOADAPT = Q.has('noadapt');
 // QA-флаг (только вместе с ?debug=1): night=N — сразу соло в ночь N (1–12) со стартовым набором этой части игры
 const QA_NIGHT = DEBUG && Q.has('night') ? Math.max(1, Math.min(12, Math.floor(+Q.get('night')) || 1)) : 0;
-const VERSION = '0.10.7';
+const VERSION = '0.10.8';
 // v0.9 (решение владельца): игра на 1, 2 или 4 игроков; число — из меню Тапышей: ?players=1|2|4, нет или другое значение → 1. Трёх нет.
 const PLAYERS = ['1', '2', '4'].includes(Q.get('players')) ? +Q.get('players') : 1;
 const TUT_KEY = '99n_tut', MUTE_KEY = '99n_mute'; let PID = 'p1';   // в localStorage — только «обучение пройдено» и звук; прогресса ночей нет
@@ -415,7 +415,7 @@ let ZZ_TEX = null, BEAM = null;
 // SlotAccent (узелок) не трогаем; геометрия запекается с цветами вершин один раз на цвет, материал — общий питомцев (ночная обводка). +1 draw call на питомца.
 const SCARF_AT = { raccoon: [.47, 1], capybara: [.47, 1.05], dragon: [.48, 1], goose: [.50, .95] }; let scarfP = null; const scarfGeo = {};
 // v0.8: модели художника обновляются под тем же именем — версия в URL, чтобы кэш браузера/Pages не отдавал старые .glb
-function vu(u) { return u + '?v=0.10.7'; }
+function vu(u) { return u + '?v=0.10.8'; }
 function loadScarf() { return scarfP || (scarfP = getLoader().then(L => L.loadAsync(vu('models/art/slot_scarf.glb'))).then(g => { const root = g.scene; root.updateMatrixWorld(true); const ms = []; root.traverse(o => { if (o.isMesh) ms.push(o); }); return { root, ms }; })); }
 function scarfMesh(sc, petK, color) { let g = scarfGeo[color];
   if (!g) { for (const o of sc.ms) if (o.material.name === 'SlotColor') o.material.color = new THREE.Color(color); g = scarfGeo[color] = bakePetMeshes(sc.ms, new THREE.Matrix4().copy(sc.root.matrixWorld).invert()).geometry; }
@@ -646,10 +646,23 @@ function hudBoxes(skip) { const ids = ['top', 'inv', 'pause', 'muteH', 'jbase', 
   for (const id of ids) { const e = $(id); if (!e || e === skip) continue; const cs = getComputedStyle(e); if (cs.display === 'none' || +cs.opacity < .05 || e.classList.contains('hide')) continue;
     if (id === 'tut' && e.classList.contains('off')) continue; if (id === 'toast' && !e.classList.contains('on')) continue; if (id === 'sleepCard' && e.classList.contains('hide')) continue;
     const r = e.getBoundingClientRect(); if (r.width && r.height) out.push({ l: r.left - 8, t: r.top - 8, r: r.right + 8, b: r.bottom + 8 }); } return out; }
+function startCam() {   // v0.10.8: первый кадр с дистанции 9, взгляд на середину между костром и стартовым деревом; затем плавно к 7
+  const p = me(); if (!p || !S) return;
+  const inCone = n => { const d = Math.hypot(n.x, n.z), a = Math.atan2(n.x, n.z); return d >= 9.6 && d <= 11.4 && Math.abs(a) >= .34 && Math.abs(a) <= .50; };
+  let tree = S.nodes.find(n => n.alive && n.k === 'tree' && n.start) || null, bd = 1e9;
+  if (!tree) for (const n of S.nodes) if (n.alive && n.k === 'tree' && inCone(n)) { const d = Math.hypot(n.x - p.x, n.z - p.z); if (d < bd) { bd = d; tree = n; } }
+  if (!tree) { bd = 1e9; for (const n of S.nodes) if (n.alive && n.k === 'tree') { const d = Math.hypot(n.x - p.x, n.z - p.z); if (d < bd) { bd = d; tree = n; } } }
+  const mx = tree ? tree.x * .5 : 0, mz = tree ? tree.z * .5 : 0;
+  cam.yaw = tree ? Math.atan2(-tree.x, -tree.z) : 0;
+  cam.mid.set(mx, 1.05, mz); cam.dist = CAM_START; cam.eff = CAM_START;
+  cam.intro = true; cam.introT = 0; cam.introDur = CAM_INTRO; cam.introK0 = 0; cam.introK = 0; cam.introMove = false; cam.holdLook = true;
+  const cp = Math.cos(cam.pitch), d = cam.dist;
+  camera.position.set(p.x + Math.sin(cam.yaw) * cp * d, 1.1 + Math.sin(cam.pitch) * d, p.z + Math.cos(cam.yaw) * cp * d);
+  cam.look.copy(cam.mid); camera.lookAt(cam.look); }
 function faceTut(snap) { if (!TUT.on || !S) return; const at = TUT_STEPS[Math.min(TUT.i, TUT_STEPS.length - 1)].at(); if (!at || at.btn || at.x == null) return;
-  const p = me(), dx = at.x - p.x, dz = at.z - p.z; if (Math.hypot(dx, dz) < .4) return; cam.yaw = Math.atan2(-dx, -dz);
-  if (!snap) return; const cp = Math.cos(cam.pitch), d = cam.dist; camera.position.set(p.x + Math.sin(cam.yaw) * cp * d, 1.1 + Math.sin(cam.pitch) * d, p.z + Math.cos(cam.yaw) * cp * d); cam.look.set(p.x, 1.1, p.z); cam.eff = d; camera.lookAt(cam.look); }
-function edgeArrowPos(dx, dy) {   // v0.10.7 QA15-01: стрелка у края, обходит HUD (#tut, джойстик, кнопки)
+  if (snap) { startCam(); return; }
+  const p = me(), dx = at.x - p.x, dz = at.z - p.z; if (Math.hypot(dx, dz) < .4) return; cam.yaw = Math.atan2(-dx, -dz); }
+function edgeArrowPos(dx, dy) {   // v0.10.8 QA15-01: стрелка у края, обходит HUD (#tut, джойстик, кнопки)
   const w = innerWidth, h = innerHeight, boxes = hudBoxes(), half = 22, pad = 28, L = pad + half, T = pad + half, R = w - pad - half, B = h - pad - half, step = 8;
   const hits = (x, y) => { const a = { l: x - half, t: y - half, r: x + half, b: y + half }; for (const b of boxes) if (a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t) return true; return false; };
   const pts = []; for (let x = L; x <= R; x += step) { pts.push([x, T]); pts.push([x, B]); } for (let y = T; y <= B; y += step) { pts.push([L, y]); pts.push([R, y]); }
@@ -667,12 +680,13 @@ function updTutArrow() { const el = $('tArrow'); if (!el) return; if (!TUT.on ||
 const MSG = { clock: 0, t: 0, log: [], cur: null, q: [], seen: {}, st: {}, stc: null, banner: null, bnQ: [], lineKey: '', lblKey: '', lineTimer: 0, shown: '', anch: null,
   say(text, o = {}) { const { key = text, prio = 4, dur = 2.4, warn = false, ok = null, rate = 20, cut = false, keep = false } = o, t = this.clock;
     if (rate && this.seen[key] != null && t - this.seen[key] < rate) return false;
-    const m = { text, key, prio, dur, warn, ok, at: t, cut, keep };
+    const { hold = false } = o, m = { text, key, prio, dur, warn, ok, at: t, cut, keep, hold };
     if (cut) { this.banner = null; this.bnQ.length = 0; this.show(m); return true; }   // любую надпись перебивает только «Связь пропала…»
     const last = this.q.length ? this.q[this.q.length - 1] : (this.cur && this.cur.until > t ? this.cur : null);
-    if (last && last.key === m.key) return 'merged';   // v0.10.7: одинаковые события подряд склеиваются
+    if (last && last.key === m.key) return 'merged';
     if (this.cur && this.cur.until > t) {
-      if (this.q.length >= 3) { const i = this.q.findIndex(x => !x.keep); if (i >= 0) this.q.splice(i, 1); else if (!m.keep) return 'dropped'; }   // очередь полна: выпадает самый старый пинг; ошибку чата и имя крафта не теряем
+      if (this.q.length >= 3) { const i = this.q.findIndex(x => !x.keep && !x.hold); if (i >= 0) this.q.splice(i, 1);
+        else { const j = this.q.findIndex(x => x.keep && !x.hold); if (j >= 0 && (m.hold || m.keep)) this.q.splice(j, 1); else if (!m.hold && !m.keep) return 'dropped'; } }
       this.q.push(m); return 'queued'; }
     this.show(m); return true; },
   show(m) { this.cur = { ...m, until: this.clock + m.dur }; this.seen[m.key] = this.clock; },
@@ -681,7 +695,8 @@ const MSG = { clock: 0, t: 0, log: [], cur: null, q: [], seen: {}, st: {}, stc: 
     b.until = this.clock + dur; this.banner = b; this.seen['banner'] = this.clock; this.log.push(b.text); if (this.log.length > 60) this.log.shift(); },
   reset() { this.cur = null; this.q.length = 0; this.banner = null; this.bnQ.length = 0; this.seen = {}; this.st = {}; this.stc = null; this.t = 0; },
   pump() { const t = this.clock; if (this.cur && this.cur.until <= t) this.cur = null;
-    for (let i = this.q.length - 1; i >= 0; i--) { const wait = this.q[i].keep ? 10 : 5; if (t - this.q[i].at > wait || (this.q[i].ok && !this.q[i].ok())) this.q.splice(i, 1); }   // v0.10.7: крафт и ошибка чата ждут до 10 с, пинг — 5 с
+    for (let i = this.q.length - 1; i >= 0; i--) { if (this.q[i].hold) { if (this.q[i].ok && !this.q[i].ok()) this.q.splice(i, 1); continue; }   // v0.10.8: ошибка чата ждёт без предела
+      const wait = this.q[i].keep ? 10 : 5; if (t - this.q[i].at > wait || (this.q[i].ok && !this.q[i].ok())) this.q.splice(i, 1); }   // имя крафта — до 10 с, пинг — 5 с
     if (!this.cur && this.q.length) { let k = 0; for (let i = 1; i < this.q.length; i++) if (this.q[i].prio < this.q[k].prio) k = i; this.show(this.q.splice(k, 1)[0]); } },
   render(st) { const now = this.clock, tut = $('tut'), tb = $('tutT'), lbl = $('tutLbl'), tst = $('toast');
     if (this.banner && this.banner.until <= now) { this.banner = null; if (this.bnQ.length) { const n = this.bnQ.shift(); n.until = now + n.dur; this.banner = n; this.seen['banner'] = now; this.log.push(n.text); if (this.log.length > 60) this.log.shift(); } }
@@ -712,9 +727,9 @@ const MSG = { clock: 0, t: 0, log: [], cur: null, q: [], seen: {}, st: {}, stc: 
     lbl.style.transform = dir === 'left' ? `translate(${x}px,${y}px) translate(-100%,-50%)` : `translate(${x}px,${y}px) translate(-50%,-100%)`; } };
 // старые вызовы (coop.js, тесты) — тонкие обёртки над диспетчером
 function hint(t, dur = 2.2, warn = false, prio = 0, ok = null) {
-  const o = dur && typeof dur === 'object' ? { dur: 2.2, warn: false, prio: 4, ok: null, keep: false, ...dur } : { dur, warn, prio: warn ? 2 : 4, ok, keep: false };
+  const o = dur && typeof dur === 'object' ? { dur: 2.2, warn: false, prio: 4, ok: null, keep: false, hold: false, ...dur } : { dur, warn, prio: warn ? 2 : 4, ok, keep: false, hold: false };
   const cut = typeof t === 'string' && t.startsWith('Связь пропала');
-  return MSG.say(t, { dur: o.dur, warn: !!o.warn, ok: o.ok, prio: cut ? 0 : o.prio, rate: 0, cut, keep: !!o.keep }) !== false; }
+  return MSG.say(t, { dur: o.dur, warn: !!o.warn, ok: o.ok, prio: cut ? 0 : o.prio, rate: 0, cut, keep: !!o.keep, hold: !!o.hold }) !== false; }
 function toast(t, sub, dur) { MSG.banner_(t, (dur || 2600) / 1000); }
 function clearToasts() { MSG.cur = null; MSG.q.length = 0; MSG.banner = null; }
 const hintLog = MSG.log, hintQ = MSG.q;
@@ -733,7 +748,7 @@ const icoTxt = (k, n) => `+${n} <span style="display:inline-block;width:20px;hei
 // Обучение — только первый соло-заход (localStorage 99n_tut не задан): стрелка над местом + подпись из 2–3 слов, шаг закрывается сам, когда игрок это сделал. Без кнопок «Понятно» / «Пропустить».
 //   Руби дерево → Подбери ветки → Ветки в костёр (стрелка над кнопкой, она пульсирует; первые ветки этой же кнопкой разжигают костёр, отдельного шага нет) → Крафт тут (над кнопкой «Крафт»). Всегда 4 шага, и если костёр на старте уже горит, и если нет.
 const TUT_STEPS = [
-  { id: 'chop', t: 'Руби дерево', at: () => nearestNode('tree') },
+  { id: 'chop', t: 'Руби дерево', at: () => (S && S.nodes.find(n => n.alive && n.k === 'tree' && n.start)) || nearestNode('tree') },   // v0.10.8: обучение указывает на стартовое дерево в кадре
   { id: 'gather', t: 'Подбери ветки', at: () => nearestNode('branch') },
   { id: 'carry', t: 'Ветки в костёр', at: () => { const p = me(); return Math.hypot(p.x, p.z) < 3.4 && (p.inv.stick || 0) > 0 ? { btn: 'bAct', dir: 'up' } : { x: 0, z: 0 }; } },
   { id: 'craft', t: 'Крафт тут', at: () => ({ btn: 'bCraft', dir: 'up' }) },
@@ -778,8 +793,10 @@ function stateCalc() {
   if (wHelp) return { key: 'help', text: 'Помоги другу!', prio: 3, warn: true };   // 3: в коопе кто-то без сил
   if (TUT.on) { const st = TUT_STEPS[Math.min(TUT.i, TUT_STEPS.length - 1)], at = st.at(); return { key: 'tut:' + st.id, text: st.t, prio: 3.5, anchor: at ? (at.btn ? { btn: at.btn, dir: at.dir } : { x: at.x, z: at.z, y: (at.x === 0 && at.z === 0 ? 3.4 : 2.5) }) : null }; }
   const tk = target && !target.full && !target.closed ? target.kind : null;   // 4: действие у костра
-  if (tk === 'fuel' && stWin('feed', true)) return { key: 'feed', text: 'Ветки в костёр', prio: 4 }; if (tk !== 'fuel') stWin('feed', false);
-  if (!TUT.on && S.night >= 2) {   // v0.10.7: 3 с с момента, когда текст реально виден (после баннера утра); 60 с — от этого показа
+  const nightEarly = night && S.t < 5;   // v0.10.8: первые 5 с ночи без текста («Костёр гаснет!» — без задержки, выше)
+  if (!nightEarly && tk === 'fuel' && stWin('feed', true)) return { key: 'feed', text: 'Ветки в костёр', prio: 4 }; if (tk !== 'fuel') stWin('feed', false);
+  if (night && !nightEarly && (p.inv.stick || 0) > 0 && fr < .5 && S.fire.fuel > 0) return { key: 'feed', text: 'Ветки в костёр', prio: 4 };
+  if (!TUT.on && S.night >= 2) {   // v0.10.8: 3 с с момента, когда текст реально виден (после баннера утра); 60 с — от этого показа
     const upgOn = !night && S.fire.fuel > 0 && fr >= .25 && SIM.fireUpgPaid(S, p), r = MSG.st.upg || (MSG.st.upg = { on: false, shownAt: -1e9 }), bnr = MSG.banner && MSG.banner.until > MSG.clock;
     if (!upgOn) r.on = false; else { r.on = true; if (!bnr) { if (MSG.clock - r.shownAt >= 60) r.shownAt = MSG.clock; if (MSG.clock - r.shownAt < 3) return { key: 'upg', text: 'Улучши костёр', prio: 5 }; } } }
   // 6: цель дня
@@ -942,7 +959,7 @@ let dragId = null, dragX = 0, dragY = 0, dragT = 0;
 canvas.addEventListener('pointerdown', e => { if (dragId !== null) return; dragId = e.pointerId; dragX = e.clientX; dragY = e.clientY; try { canvas.setPointerCapture(e.pointerId); } catch (_) {} });
 canvas.addEventListener('pointermove', e => { if (e.pointerId !== dragId) return; cam.yaw -= (e.clientX - dragX) * .008; cam.pitch = clamp(cam.pitch + (e.clientY - dragY) * .004, .3, 1.05); dragX = e.clientX; dragY = e.clientY; dragT = performance.now(); });
 const dragEnd = e => { if (e.pointerId === dragId) dragReset(); }; canvas.addEventListener('pointerup', dragEnd); canvas.addEventListener('pointercancel', dragReset); canvas.addEventListener('lostpointercapture', dragReset);
-canvas.addEventListener('wheel', e => { cam.dist = clamp(cam.dist + e.deltaY * .01, 5, 12); }, { passive: true });
+canvas.addEventListener('wheel', e => { cam.dist = clamp(cam.dist + e.deltaY * .01, 5, 12); cam.intro = false; }, { passive: true });
 function holdBtn(id, down, up) { const b = $(id); let pidB = null; b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); pidB = e.pointerId; try { b.setPointerCapture(e.pointerId); } catch (_) {} b.classList.add('down'); down(); }); const u = e => { if (pidB === null || (e && e.pointerId !== pidB)) return; pidB = null; b.classList.remove('down'); up && up(); }; btnResets.push(() => u(null)); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, u); addEventListener('pointerup', u, true); addEventListener('pointercancel', u, true); }
 holdBtn('bAct', () => { input.hold = true; send({ t: 'act' }); }, () => { input.hold = false; });
 holdBtn('bEat', () => send({ t: 'eat' })); holdBtn('bTorch', () => send({ t: 'flash' })); holdBtn('bCraft', () => openCraft());
@@ -963,7 +980,8 @@ function readInput() {
 
 // ---------- камера: сзади питомца, мягко доворачивает за ним ----------
 // v0.7: камера чуть ниже и ближе (на 390×844 питомец крупнее, видно горизонт и врагов), смотрит немного вперёд по ходу
-const cam = { yaw: 0, pitch: .55, dist: 9, eff: 9, look: new THREE.Vector3(0, 1, 3), lead: new THREE.Vector3(), shake: 0 };   // v0.10.7: чуть дальше, верхушки деревьев ниже панели ≥20 px, костёр в кадре; наклон тот же
+const CAM_PLAY = 7, CAM_START = 9, CAM_INTRO = 2;
+const cam = { yaw: 0, pitch: .55, dist: CAM_PLAY, eff: CAM_PLAY, look: new THREE.Vector3(0, 1, 3), lead: new THREE.Vector3(), shake: 0, intro: false, introT: 0, introDur: CAM_INTRO, introK0: 0, introK: 1, mid: new THREE.Vector3() };   // v0.10.8: 9 только на первом кадре, за ~2 с к 7
 function shake(a) { cam.shake = Math.min(.5, Math.max(cam.shake, a)); }
 // ---------- окклюзия камеры (как в Roblox): деревья/кусты/камни между камерой и питомцем становятся полупрозрачными,
 // а если камера «влезла» в крону/куст — плавно подъезжает ближе. Проверка дешёвая: отрезок камера→питомец против
@@ -1000,8 +1018,12 @@ function updOcclusion(dt, px, pz, cx, cy, cz) {
   for (const [id, o] of OCC.set) { const v = NV.map.get(id); if (v) for (const k of o.ks) if (v[k] != null) hideI(NV.ims[k], v[k]); }   // индекс берём свежий (инстансы упакованы)
 }
 function updCamera(dt, moveAmt) {
-  // автодоворот за спину — только когда идём «вперёд» (джойстик вверх); при ходьбе вбок камера больше не закручивается кругами
   const p = me(), fwd = Math.max(0, -readInput.iy); if (moveAmt > .2 && fwd > .3 && performance.now() - dragT > 1500) { let d = (p.face + Math.PI) - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); cam.yaw += d * Math.min(1, dt * 1.5 * fwd); }
+  if (moveAmt > .2) cam.holdLook = false;
+  if (cam.intro) {   // v0.10.8: с 9 к 7 за ~2 с; если игрок двинулся раньше — доигрываем за 0,5 с
+    if (moveAmt > .2 && !cam.introMove) { cam.introMove = true; cam.introK0 = Math.min(1, cam.introT / Math.max(.001, cam.introDur)); cam.introT = 0; cam.introDur = .5; }
+    cam.introT += dt; const u = Math.min(1, cam.introT / cam.introDur), sm = u * u * (3 - 2 * u), k = cam.introK0 + (1 - cam.introK0) * sm;
+    cam.dist = CAM_START + (CAM_PLAY - CAM_START) * k; cam.introK = k; if (k >= 1) { cam.dist = CAM_PLAY; cam.intro = false; cam.introK = 1; } }
   if (vfx.setFollow) vfx.setFollow(p);   // пак 0.6.4 (QA1-08): объём дождя следует за питомцем
   let tgt = Math.min(cam.dist, OCC.pull);
   // v0.8 (QA1-07): камера не уходит за стену тумана открытой зоны — подъезжает так, чтобы её точка была внутри (R − 0,7 м)
@@ -1015,7 +1037,9 @@ function updCamera(dt, moveAmt) {
   updOcclusion(dt, p.x, p.z, p.x + Math.sin(cam.yaw) * cp * cam.dist, 1.1 + Math.sin(cam.pitch) * cam.dist, p.z + Math.cos(cam.yaw) * cp * cam.dist);   // до _v: hideI портит общий _v
   _v.set(p.x + Math.sin(cam.yaw) * cp * cam.eff, 1.1 + Math.sin(cam.pitch) * cam.eff, p.z + Math.cos(cam.yaw) * cp * cam.eff);
   cam.lead.lerp(_s.set(p.vx, 0, p.vz).multiplyScalar(.28), 1 - Math.exp(-3 * dt));
-  camera.position.lerp(_v, 1 - Math.exp(-8 * dt)); cam.look.lerp(_s.set(p.x + cam.lead.x, 1.05, p.z + cam.lead.z), 1 - Math.exp(-10 * dt));
+  camera.position.lerp(_v, 1 - Math.exp(-8 * dt));
+  _s.set(p.x + cam.lead.x, 1.05, p.z + cam.lead.z); if (cam.holdLook) _s.copy(cam.mid);
+  cam.look.lerp(_s, 1 - Math.exp(-10 * dt));
   if (cam.shake > .001) { const a = cam.shake * cam.shake, t = performance.now() * .05; camera.position.x += Math.sin(t * 1.7) * a * .35; camera.position.y += Math.sin(t * 2.3) * a * .25; cam.shake = Math.max(0, cam.shake - dt * 1.8); }
   camera.lookAt(cam.look);
 }
@@ -1065,12 +1089,13 @@ const ACT = { push: ['paw', 'Толкнуть'], fuel: ['fire', 'В костёр
 function updActBtn() { const k = target ? target.kind : 'none', full = !!(target && (target.full || target.closed)), key = k + (full ? ':full' : ''), b = $('bAct'); b.classList.remove('sleep'); if (key === actShown) return; actShown = key; ico(b.querySelector('.ico'), ACT[k][0]); b.querySelector('span').textContent = ACT[k][1]; b.classList.toggle('dim', k === 'none' || full); b.classList.toggle('full', full); }   // §15.1: полный костёр, §17: ночью без веток в рюкзаке — серая; v0.10.2: «В костёр» ночью не спит — ею кладут ветки
 let actPulsed = false;
 function maybePulseAct() {
-  if (actPulsed || !S || mode !== 'play' || S.phase !== 'night') return;
+  if (!S || mode !== 'play' || S.phase !== 'night') return;
+  if (maybePulseAct.n === S.night) return;
   const p = me(); if (!p || p.sleep > 0 || p.rest > 0) return;
   if ((p.inv.stick || 0) <= 0 || Math.hypot(p.x, p.z) >= 2.9 || S.fire.fuel <= 0) return;
   const b = $('bAct'), span = b.querySelector('span');
   if (!span || span.textContent !== 'В костёр') return;
-  actPulsed = true; b.classList.add('pulse'); setTimeout(() => b.classList.remove('pulse'), 2000);
+  maybePulseAct.n = S.night; actPulsed = true; b.classList.add('pulse'); setTimeout(() => b.classList.remove('pulse'), 2000);
 }
 
 function frame(dt) {
@@ -1080,7 +1105,7 @@ function frame(dt) {
   const moveAmt = readInput(); if (input.hold && me().cd <= 0 && cmdQ.length === 0) send({ t: 'act' });
   if (COOP && COOP.active()) { cmdQ.length = 0; COOP.frame(dt); handleEvents(); if (mode !== 'play') return; }   // кооп: мир с сервера, свой питомец — предсказание
   else { acc += dt; let n = 0; while (acc >= STEP && n < 5) { for (let k = 0; k < FAST; k++) { SIM.step(S, STEP, k ? [] : cmdQ.splice(0)); handleEvents(); if (mode !== 'play') return; } acc -= STEP; n++; } if (n >= 5) acc = 0; }
-  if (S) { for (const n of S.nodes) if (NV.sig.get(n.id) !== nodeSig(n)) { syncNodes(S, true); break; } }   // v0.10.7: меш сразу следует за sim (пень, если alive=false), не ждёт события
+  if (S) { for (const n of S.nodes) if (NV.sig.get(n.id) !== nodeSig(n)) { syncNodes(S, true); break; } }   // v0.10.8: меш сразу следует за sim (пень, если alive=false), не ждёт события
   if ((frame.nsT = (frame.nsT || 0) - dt) <= 0) { frame.nsT = .2; const c = camera.position, q = camera.quaternion, cs = c.x.toFixed(1) + c.z.toFixed(1) + q.y.toFixed(2) + q.w.toFixed(2) + q.x.toFixed(2);
     syncNodes(S, cs !== frame.camSig); frame.camSig = cs; }   // страховка (узлы, изменённые не событием, отрастание, тесты) + пересборка при движении камеры
   if (SHAKE.size) { for (const [id, sh] of SHAKE) { if (sh - dt <= 0) SHAKE.delete(id); else SHAKE.set(id, sh - dt); } syncNodes(S, true); }
@@ -1102,9 +1127,9 @@ const OVS = ['netOv', 'pauseOv', 'overOv', 'winOv', 'loading'];
 const only = id => { OVS.forEach(o => $(o).classList.toggle('hide', o !== id)); if (id === 'winOv' || id === 'overOv') { MSG.reset(); MSG.render(null); } };   // на экране итога слот текста пуст (кадр игры уже не крутится)
 const UIK = { bAgain: 'start', bAgain2: 'start', bRestart: 'start', bNetSolo: 'start', bNetRetry: 'click', bResume: 'play' };
 document.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled || b.closest('#acts')) return; sfx.play('ui', { kind: UIK[b.id] || 'click' }); }, true);
-function startPlay() { goalReset(); mode = 'play'; acc = 0; only(null); $('hud').classList.remove('hide'); actShown = ''; lastMove = ''; updHUD.wsig = ''; updHUD(); joyHome(); const p = me(); cam.yaw = 0; camera.position.set(p.x, 6, p.z + 7); cam.look.set(p.x, 1.1, p.z); clock.getDelta(); syncAudio(true); }
+function startPlay() { goalReset(); mode = 'play'; acc = 0; only(null); $('hud').classList.remove('hide'); actShown = ''; lastMove = ''; updHUD.wsig = ''; updHUD(); joyHome(); const p = me(); cam.yaw = 0; camera.position.set(p.x, 6, p.z + CAM_PLAY); cam.look.set(p.x, 1.1, p.z); startCam(); clock.getDelta(); syncAudio(true); }
 function setPause(on) { if (on && mode !== 'play') return; if (!on && mode !== 'pause') return; if (on) inputReset(); mode = on ? 'pause' : 'play'; $('pauseOv').classList.toggle('hide', !on); const solo = !!S && S.mode === 'solo'; $('bTutAgain').classList.toggle('hide', !solo); $('bRestart').classList.toggle('hide', !solo); input.hold = false; if (!on) clock.getDelta(); }
-function goalReset() { Object.assign(GOAL, { fed: 0, dayKey: '', t: 0 }); MSG.reset(); updStars.n = undefined; craftMore = false; chestLockHint = false; chestLockPopped = false; setLockOpacity(0); chestLock.visible = false; if (chestLockMixer) chestLockMixer.stopAllAction(); CRAFT_NEW.shown = CRAFT_NEW.opened = CRAFT_NEW.afterTut = false; CRAFT_NEW.waitDay2 = true; actPulsed = false; for (const id of ['bAct', 'bCraft', 'bEat']) $(id).classList.remove('pulse', 'beat'); $('eArrow').classList.add('hide'); $('tArrow').classList.add('hide'); $('bCraft').classList.remove('hide'); $('bCraftB').classList.add('hide'); }
+function goalReset() { Object.assign(GOAL, { fed: 0, dayKey: '', t: 0 }); MSG.reset(); updStars.n = undefined; craftMore = false; chestLockHint = false; chestLockPopped = false; setLockOpacity(0); chestLock.visible = false; if (chestLockMixer) chestLockMixer.stopAllAction(); CRAFT_NEW.shown = CRAFT_NEW.opened = CRAFT_NEW.afterTut = false; CRAFT_NEW.waitDay2 = true; actPulsed = false; maybePulseAct.n = 0; for (const id of ['bAct', 'bCraft', 'bEat']) $(id).classList.remove('pulse', 'beat'); $('eArrow').classList.add('hide'); $('tArrow').classList.add('hide'); $('bCraft').classList.remove('hide'); $('bCraftB').classList.add('hide'); }
 function idle() { TUT.stop(false); mode = 'menu'; openCraft(false); $('hud').classList.add('hide'); if (S) { S.enemies = []; for (const [, v] of EV) dropEnemyView(v); EV.clear(); } }
 // экран сети: kind = nosrv (нет ?server=) | wait (ждём игроков) | lost (связь потеряна) | err (сервер не ответил). Тексты — по-русски.
 function showNet(kind, info = {}) {
@@ -1167,7 +1192,7 @@ window.__g = { scene, input, joyReset, inputReset, setPause, get joyId() { retur
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, n = 0; for (const p of pts) { v.set(p[0], p[1], p[2]).project(camera); if (v.z > 1) continue; const x = (v.x * .5 + .5) * innerWidth, y = (-v.y * .5 + .5) * innerHeight; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); n++; }
     return n ? { left: x0, top: y0, right: x1, bottom: y1 } : null; },
   get autoRingFire() { return autoRingFire; }, get autoRingChest() { return autoRingChest; }, get chestMesh() { return camp.children.find(o => o.userData && o.userData.key === 'chest'); },
-  tut: TUT, goal: GOAL, updGoal, updStars, stageWin, CRAFT_NEW, get actPulsed() { return actPulsed; }, craftPick: () => craftPick(false), chestLock, updChestLock, get chestLockHint() { return chestLockHint; }, fb: FB, ch: CH, IC, startQaNight, hintLog, msg: MSG, stateCalc, msgTick, updCues, toastTest: (a, b) => toast(a, b), hintTest: t => MSG.say(t, { dur: 3, rate: 0 }), hintP: (t, d, w, pr, ok) => MSG.say(t, { dur: d, warn: w, prio: pr, ok, rate: 0 }), get hintQ() { return hintQ; }, floats, floatText, stats: () => ({ fps: Math.round(fps), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, px: pixelRatio }), get target() { return target; }, ready: false };
+  startCam, tut: TUT, goal: GOAL, updGoal, updStars, stageWin, CRAFT_NEW, get actPulsed() { return actPulsed; }, craftPick: () => craftPick(false), chestLock, updChestLock, get chestLockHint() { return chestLockHint; }, fb: FB, ch: CH, IC, startQaNight, hintLog, msg: MSG, stateCalc, msgTick, updCues, toastTest: (a, b) => toast(a, b), hintTest: t => MSG.say(t, { dur: 3, rate: 0 }), hintP: (t, d, w, pr, ok) => MSG.say(t, { dur: d, warn: w, prio: pr, ok, rate: 0 }), get hintQ() { return hintQ; }, floats, floatText, stats: () => ({ fps: Math.round(fps), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, px: pixelRatio }), get target() { return target; }, ready: false };
 
 // подмена процедурных заглушек на GLB художника (js/assets.js): запекаем и меняем геометрию у инстансов, мешей лагеря и врагов.
 // Нет url или файл не загрузился — остаётся заглушка. Один GLB может кормить несколько ключей (include/exclude).
@@ -1199,10 +1224,10 @@ function prewarm() {
 }
 // API для кооп-модуля (грузится только с ?server=)
 const API = { get msg() { return MSG; }, get S() { return S; }, setS: v => { S = v; }, get PID() { return PID; }, setPID: id => { PID = id; }, get mode() { return mode; }, setMode: m => { mode = m; }, get pet() { return pet; },
-  initWorld, startPlay, only, toast, hint, showNet, idle, handleEvents, syncNodes, syncBuilds, sessionStart, sessionEnd, clearToasts, PLAYERS, PV, scene, camera, THREE, sfx, IC, me, input, setPause };
+  initWorld, startPlay, startCam, only, toast, hint, showNet, idle, handleEvents, syncNodes, syncBuilds, sessionStart, sessionEnd, clearToasts, PLAYERS, PV, scene, camera, THREE, sfx, IC, me, input, setPause };
 (async () => {
   idle(); only('loading'); loop();
-  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.10.7') : null;
+  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.10.8') : null;
   const assetsP = loadStaticAssets().catch(e => console.warn('assets', e.message));
   try { await Promise.race([loadPet(pet), new Promise(r => setTimeout(r, 6000))]); } catch (e) { console.warn('pet', e.message); }
   await Promise.race([assetsP, new Promise(r => setTimeout(r, 8000))]); prewarm(); $('loading').classList.add('hide'); window.__g.ready = true;

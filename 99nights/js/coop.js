@@ -3,8 +3,8 @@
 // Сервер авторитарен (тот же sim.js). Клиент шлёт команды; свой питомец — предсказание (SIM.moveP) с мягкой коррекцией,
 // чужие питомцы и враги — интерполяция по буферу снимков (~120 мс назад). Мир (узлы, сундук, постройки, рюкзаки) — сообщением 'world'.
 // v0.8.2: компактный дельта-протокол (js/netproto.js): snap/world несут только изменения; полное состояние — 'start'/'resync'.
-import * as SIM from './sim.js?v=0.10.7';
-import * as NP from './netproto.js?v=0.10.7';
+import * as SIM from './sim.js?v=0.10.8';
+import * as NP from './netproto.js?v=0.10.8';
 const { PETS, STAGES } = SIM;
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -46,7 +46,7 @@ export function initCoop(G, url, players) {
     room.onMessage('world', m => !st.wait && onWorld(m));
     room.onMessage('ev', evs => { if (!st.active || !G.S) return; for (const e of evs) { if (e.t === 'ping') onPing(e); } G.S.ev.push(...evs); });
     room.onMessage('chat', m => addChat(m));
-    room.onMessage('chatErr', m => G.hint(m, { dur: 1.6, warn: true, keep: true }));
+    room.onMessage('chatErr', m => G.hint(m, { dur: 1.6, warn: true, hold: true }));
     room.onMessage('result', () => { sessionStorage.removeItem(RT_KEY); });
     room.onLeave(code => { if (st.room !== room) return; st.room = null;
       if (st.active && G.mode !== 'over' && code !== 1000 && code !== 4000) reconnect(room.reconnectionToken || sessionStorage.getItem(RT_KEY));

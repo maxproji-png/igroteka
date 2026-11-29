@@ -122,7 +122,7 @@ export function createState({ seed = 99, timeScale = 1, mode = 'solo', nPlayers 
   add('stump', Math.round(7 * loot), 9, 23, 1.4, () => ({ r: .35, loot: true, back: 0 }));
   add('branch', Math.round(30 * loot), 6.5, 22, .7, () => ({}));
   add('stone', Math.round(22 * loot), 7, 22, .7, () => ({}));
-  ensureStump(s);
+  ensureStartTree(s); ensureStump(s);
   return s;
 }
 // §16.3 (v0.8.7): при костре ур. 1 (открытая зона 16 м) хотя бы один пень с лоскутками должен быть доступен: точка подхода внутри зоны,
@@ -138,6 +138,27 @@ export function stumpAccess(s, n, lv = 1) {   // → { px, pz } точка по�
     if (o.alive && o.k !== 'rock' && hyp(o.x - px, o.z - pz) - r < 1.5) return null; }   // у точки подхода цель — именно пень
   return { px, pz }; }
 export const reachStump = (s, lv = 1) => s.nodes.filter(n => n.k === 'stump' && n.alive && n.loot).sort((a, b) => hyp(a.x, a.z) - hyp(b.x, b.z)).find(n => stumpAccess(s, n, lv)) || null;
+// v0.10.8: стартовое дерево в узком конусе (~23–26° от оси костёр→север, r 9,8–10,6),
+// чтобы при взгляде на середину и дистанции 7 в кадре были и костёр, и крона (в т.ч. высокая сосна).
+// Общий s.rng не трогаем (как ensureStump). Правило «пень в 16 м» применяется сразу после.
+function ensureStartTree(s) {
+  const sx = 0, sz = 4.2, MIN_D = 9.8, MAX_D = 10.6, MIN_A = .40, MAX_A = .45;
+  const trees = s.nodes.filter(n => n.k === 'tree' && n.alive).sort((a, b) => hyp(a.x - sx, a.z - sz) - hyp(b.x - sx, b.z - sz));
+  const angs = (sg, a0, a1) => { const out = []; for (let v = .42; v <= a1 + 1e-9; v += .01) if (v >= a0) out.push(+(sg * v).toFixed(3)); for (let v = .41; v >= a0 - 1e-9; v -= .01) out.push(+(sg * v).toFixed(3)); return out; };
+  const tryPlace = (t) => {
+    const d = hyp(t.x, t.z) || 1, a = Math.atan2(t.x, t.z);
+    if (d <= MAX_D + .05 && d >= MIN_D - .05 && Math.abs(a) >= MIN_A && Math.abs(a) <= MAX_A) { t.start = 1; return true; }
+    const x0 = t.x, z0 = t.z, sign = a >= 0 ? 1 : -1;
+    const place = (r0, r1, a0, a1, gap) => {
+      const ok = (x, z) => hyp(x, z) > 6.5 && s.nodes.every(o => o === t || hyp(o.x - x, o.z - z) > (o.r || .4) + gap);
+      for (const sg of [sign, -sign]) for (let r = r1; r >= r0 - .001; r -= .2) for (const ang of angs(sg, a0, a1)) {
+        const x = +(Math.sin(ang) * r).toFixed(2), z = +(Math.cos(ang) * r).toFixed(2);
+        if (ok(x, z)) { t.x = x; t.z = z; t.moved = 1; t.start = 1; return true; } } return false; };
+    if (place(MIN_D, MAX_D, MIN_A, MAX_A, 1.2) || place(9.8, 10.8, .38, .46, 1.0) || place(9.8, 11.0, .36, .46, .85) || place(9.8, 11.0, .36, .48, .7) || place(9.8, 11.2, .36, .48, .55) || place(10.0, 11.2, .38, .47, .45) || place(10.0, 11.2, .38, .46, .35)) return true;
+    t.x = x0; t.z = z0; return false;
+  };
+  for (const t of trees) if (tryPlace(t)) return;
+}
 function ensureStump(s) {
   if (reachStump(s)) return; const st = s.nodes.filter(n => n.k === 'stump').sort((a, b) => hyp(a.x, a.z) - hyp(b.x, b.z))[0]; if (!st) return;
   let g = (s.seed * 7919 + 13) % 2147483646 + 1; const rnd = () => (g = g * 16807 % 2147483647) / 2147483647; const x0 = st.x, z0 = st.z;
