@@ -365,14 +365,16 @@ export function step(s, dt, cmds = []) {
   for (const c of cmds) apply(s, c);
   if (s.result) return;
   const g = dt * s.timeScale; s.t += g;
+  let n1Stock = false;   // v0.10.13: после пола ночи 1 на рассвете дня 2 один раз поднять костёр до 50%
   if (s.phase === 'day' && s.t >= dayLen(s)) startNight(s);
-  else if (s.phase === 'night' && s.t >= nightLen(s)) { dawn(s); if (s.result) return; }
+  else if (s.phase === 'night' && s.t >= nightLen(s)) { n1Stock = s.night === 1 && !!s.n1Floor; dawn(s); if (s.result) return; }
   while (s.spawnQ.length && s.phase === 'night' && s.t >= s.spawnQ[0][0]) spawn(s, s.spawnQ.shift()[1]);
   // костёр: в самый первый соло-старт он не горит, пока его не разожгут (и не тает)
   const night = s.phase === 'night';
   if (s.fire.fuel > 0) { let burn = burnRate(s);
     for (const p of Object.values(s.players)) if (PETS[p.pet].fireSave < 1 && hyp(p.x, p.z) < 4) burn *= PETS[p.pet].fireSave;
     const was = s.fire.fuel; s.fire.fuel = Math.max(0, s.fire.fuel - burn * g); holdN1(s, was); if (s.fire.fuel <= 0) ev(s, { t: 'fireOut' }); }
+  if (n1Stock) s.fire.fuel = Math.max(s.fire.fuel, fireMax(s) * .5);   // после тика горения этого кадра, чтобы утро было ровно 50%, а не 49,99
   const LR = lightR(s), OR = openR(s);
   for (const p of Object.values(s.players)) stepPlayer(s, p, dt, g, LR, OR, night);
   for (let i = s.enemies.length - 1; i >= 0; i--) stepEnemy(s, s.enemies[i], dt, g, LR);
