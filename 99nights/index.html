@@ -32,6 +32,7 @@ body.isnight #tbar i{background:linear-gradient(90deg,#8aa0ff,#5b6fe0)}
 .stat{max-height:28px;overflow:hidden;transition:max-height .4s ease,opacity .4s ease,margin .4s ease}
 .stat.calm{max-height:0;opacity:0;margin-top:0}
 #stFu.low svg,#stHu.low svg{animation:lowIco 1.2s ease-in-out infinite;color:#ff4d62;fill:#ff4d62}@keyframes lowIco{50%{opacity:.35}}
+#stFu.cue svg,#stFu.cue.low svg{animation:fireCue 1.6s ease-in-out infinite}@keyframes fireCue{50%{opacity:.55}}
 #pets{display:flex;gap:8px;justify-content:center;margin:4px 0}
 .pet{border:0;padding:4px 4px 6px;border-radius:18px;background:rgba(255,255,255,.8);box-shadow:0 4px 12px rgba(40,60,110,.15);font:inherit;font-weight:900;font-size:12px;color:#33405a;width:76px}
 .pet img{width:68px;height:68px;border-radius:14px;display:block;margin-bottom:3px}
@@ -237,6 +238,6 @@ body.isnight #tut.warn{background:#fff1f1}
 </div>
 <div id="rot">Поверни телефон вертикально</div>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/game.js?v=0.10.11"></script>
+<script type="module" src="./js/game.js?v=0.10.12"></script>
 </body>
 </html>

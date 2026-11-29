@@ -72,7 +72,7 @@ export const stageNight = s => s.night - STAGES[s.stage - 1].from + 1;         /
 export const stageLen = s => STAGES[s.stage - 1].to - STAGES[s.stage - 1].from + 1;
 export const fireMax = s => CFG.FUEL_MAX[s.fire.lv];
 export const fireWeak = s => s.fire.fuel / fireMax(s) < .15;   // v0.10.5 §26 пощада: порог «гаснущего» костра
-function holdN1(s, was) { if (s.night === 1 && s.phase === 'night' && was > 0) s.fire.fuel = Math.max(s.fire.fuel, fireMax(s) * .1); }   // v0.10.11: только ночь 1, пол 10%; «гаснет» (<25 %) и милость (<15 %) как были
+function holdN1(s, was) { if (s.night === 1 && s.phase === 'night' && was > 0) { const fl = fireMax(s) * .1; if (s.fire.fuel < fl) { s.fire.fuel = fl; s.n1Floor = 1; } } }   // v0.10.11/12: только ночь 1, пол 10%; флаг n1Floor — когда пол реально сработал
 export const blowMul = s => fireWeak(s) ? .5 : 1;   // все враги дуют вдвое слабее, пока костёр ниже 15 %
 export const lightR = s => s.fire.fuel <= 0 ? 0 : CFG.LIGHT[s.fire.lv] * (.55 + .45 * Math.sqrt(s.fire.fuel / fireMax(s))) * (s.wx.fog > .5 ? .92 : 1) + (count(s, 'lamp') ? 2 : 0) - mothCover(s);
 const mothCover = s => Math.min(3, s.enemies.filter(e => e.k === 'moth' && e.st === 'land' && !e.dead).length * .7);   // мотыльки «окутывают» пламя
@@ -108,7 +108,7 @@ export function burnRate(s) {
 // ---------- создание мира ----------
 // mode: 'solo' | 'coop'. nPlayers — стартовый состав (для числа точек лута: +35% за каждого сверх первого).
 export function createState({ seed = 99, timeScale = 1, mode = 'solo', nPlayers = 1 } = {}) {
-  const s = { v: 3, seed, rng: seed, nextId: 1, timeScale, mode, startN: nPlayers, stage: 1, night: 1, phase: 'day', t: 0, dawnFlag: false, result: null,
+  const s = { v: 3, seed, rng: seed, nextId: 1, timeScale, mode, startN: nPlayers, stage: 1, night: 1, phase: 'day', t: 0, dawnFlag: false, n1Floor: 0, result: null,
     rainNight: 7 + seed % 3, wx: weatherFor({ rainNight: 0 }, 0), coins: 0, nightsDone: 0,
     lobby: { stage: 1, fill: false },                  // для кооп-снимка: выбранный этап и галочка «Добрать случайных»
     fire: { fuel: 60, lv: 1 }, bench: { lv: 1 }, chest: { stick: 0, stone: 0, berry: 0, cloth: 0 },
@@ -194,7 +194,7 @@ function ensureStump(s) {
 // Старт этапа «с карты»: лагерь собирается из конфига этапа (набор главы), а не из прошлого захода.
 export function beginStage(s, stage = 1, { firstEver = false } = {}) {
   const st = STAGES[stage - 1], kit = KITS[stage] || KITS[1], n = startN(s);
-  s.stage = stage; s.night = st.from; s.phase = 'day'; s.t = 0; s.result = null; s.dawnFlag = false; s.lobby.stage = stage;
+  s.stage = stage; s.night = st.from; s.phase = 'day'; s.t = 0; s.result = null; s.dawnFlag = false; s.n1Floor = 0; s.lobby.stage = stage;
   s.fire.lv = kit.fireLv; s.fire.fuel = firstEver ? 0 : Math.round(CFG.FUEL_MAX[kit.fireLv] * kit.fuel); s.bench.lv = kit.bench;
   for (const k of RES) s.chest[k] = kit.chest[k] * n;
   s.firstLight = !!firstEver; s.wx = weatherFor(s, 0); markDirty(s);
@@ -481,6 +481,7 @@ export function waveFor(s, n) {
 }
 function startNight(s) {
   s.phase = 'night'; s.t = 0; const n = s.night, L = nightLen(s); s.spawnQ = []; s.wx = weatherFor(s, n);
+  if (n === 1 && s.fire.fuel <= 0) { s.fire.fuel = fireMax(s) * .1; s.n1Floor = 1; s.firstLight = false; }   // v0.10.12: к началу ночи 1 незажжённый костёр загорается сам на 10%
   const w = waveFor(s, n);
   // v0.8 (§9.3/9.5, QA1-03): ночь 10 — общее число на всю ночь: первая волна ceil(60%) к 30% ночи, вторая — остаток с середины
   if (w.twoWaves) { const h = Math.ceil(w.mist * .6 - 1e-9), r = w.mist - h; for (let i = 0; i < h; i++) s.spawnQ.push([3 + i * (L * .3 / h), 'mist']); for (let i = 0; i < r; i++) s.spawnQ.push([L * .5 + i * (L * .35 / Math.max(1, r)), 'mist']); }
