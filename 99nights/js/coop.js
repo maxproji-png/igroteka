@@ -3,8 +3,8 @@
 // Сервер авторитарен (тот же sim.js). Клиент шлёт команды; свой питомец — предсказание (SIM.moveP) с мягкой коррекцией,
 // чужие питомцы и враги — интерполяция по буферу снимков (~120 мс назад). Мир (узлы, сундук, постройки, рюкзаки) — сообщением 'world'.
 // v0.8.2: компактный дельта-протокол (js/netproto.js): snap/world несут только изменения; полное состояние — 'start'/'resync'.
-import * as SIM from './sim.js?v=0.10.8';
-import * as NP from './netproto.js?v=0.10.8';
+import * as SIM from './sim.js?v=0.10.9';
+import * as NP from './netproto.js?v=0.10.9';
 const { PETS, STAGES } = SIM;
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -39,9 +39,9 @@ export function initCoop(G, url, players) {
     st.room = room; sessionStorage.setItem(RT_KEY, room.reconnectionToken);
     room.onMessage('lobby', m => { st.lobby = m; if (!st.active) G.showNet('wait', { n: m.players.length, code: m.match || m.code }); });
     room.onMessage('note', () => {});
-    room.onMessage('start', m => begin(m.snap));
-    room.onMessage('stage', m => begin(m.snap, true));   // 6-я ночь позади: сервер продолжил игру тем же лагерем (ночи 7–12)
-    room.onMessage('resync', m => { st.wait = false; begin(m.snap); st.chat = []; $('chatFeed').innerHTML = ''; for (const c of m.chat || []) addChat(c, true); });
+    room.onMessage('start', m => begin(m.snap, 'start'));
+    room.onMessage('stage', m => begin(m.snap, 'stage'));   // 6-я ночь позади: сервер продолжил игру тем же лагерем (ночи 7–12)
+    room.onMessage('resync', m => { st.wait = false; begin(m.snap, 'resync'); st.chat = []; $('chatFeed').innerHTML = ''; for (const c of m.chat || []) addChat(c, true); });
     room.onMessage('snap', m => !st.wait && onSnap(m));
     room.onMessage('world', m => !st.wait && onWorld(m));
     room.onMessage('ev', evs => { if (!st.active || !G.S) return; for (const e of evs) { if (e.t === 'ping') onPing(e); } G.S.ev.push(...evs); });
@@ -61,12 +61,13 @@ export function initCoop(G, url, players) {
   }
 
   // ---------- старт / снимки ----------
-  function begin(snap, cont) {
+  function begin(snap, why) {
+    const cont = why === 'stage';
     if (cont && G.S && G.S.ev.length) G.handleEvents();   // QA8-01: в том же тике сервер прислал 'ev' (рассвет ночи 6, stageWin) и 'stage' — разбираем их до замены мира
     const s = SIM.deserialize(snap); G.setPID(st.room.sessionId); G.initWorld(s); s.timeScale = 1; st.snaps = []; st.enemies.clear(); st.nodeMap = new Map(s.nodes.map(n => [n.id, n])); st.cur = NP.makeCur(s);
     for (const e of s.enemies) st.enemies.set(e.id, e);
     const keepBn = cont ? G.msg.banner : null, keepBq = cont && G.msg.bnQ ? G.msg.bnQ.slice() : null;   // баннеры утра переживают пересборку мира
-    st.active = true; G.startPlay(); if (keepBn) G.msg.banner = keepBn; if (keepBq) G.msg.bnQ = keepBq; hud(true); for (const [, t] of st.tags) t.parent && t.parent.remove(t); st.tags.clear();
+    st.active = true; G.startPlay({ first: why === 'start' }); if (keepBn) G.msg.banner = keepBn; if (keepBq) G.msg.bnQ = keepBq; hud(true); for (const [, t] of st.tags) t.parent && t.parent.remove(t); st.tags.clear();
     const n = Object.keys(s.players).length;
     if (cont) { /* v0.10.6: очередь баннеров («Ночь 6 пережита», затем «Этап пройден +100») уже собрана в handleEvents */ }
     else if (!st.started) { G.clearToasts(); }
