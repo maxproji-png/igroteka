@@ -3,8 +3,8 @@
 // Сервер авторитарен (тот же sim.js). Клиент шлёт команды; свой питомец — предсказание (SIM.moveP) с мягкой коррекцией,
 // чужие питомцы и враги — интерполяция по буферу снимков (~120 мс назад). Мир (узлы, сундук, постройки, рюкзаки) — сообщением 'world'.
 // v0.8.2: компактный дельта-протокол (js/netproto.js): snap/world несут только изменения; полное состояние — 'start'/'resync'.
-import * as SIM from './sim.js?v=0.10.13';
-import * as NP from './netproto.js?v=0.10.13';
+import * as SIM from './sim.js?v=0.10.14';
+import * as NP from './netproto.js?v=0.10.14';
 const { PETS, STAGES } = SIM;
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -76,6 +76,7 @@ export function initCoop(G, url, players) {
   function onSnap(m) {
     const S = G.S; if (!st.active || !S || !st.cur) return; const fr = NP.applySnap(st.cur, m); st.snaps.push({ at: performance.now(), p: fr.p, e: fr.e }); if (st.snaps.length > 30) st.snaps.shift();
     S.t = m.t / 100; S.phase = NP.PH[m.ph]; S.fire.fuel = m.f / 10; if (m.n != null) S.night = m.n; if (m.lv != null) S.fire.lv = m.lv; if (m.wx) S.wx = m.wx; if (m.res) S.result = m.res;
+    if (m.nf != null) S.n1Floor = m.nf ? 1 : 0; if (m.fd != null) S.n1Fed = m.fd ? 1 : 0;   // v0.10.14 QA22-01
     for (const [i, r] of st.cur.s) { const p = S.players[st.cur.slots[i]]; if (!p) continue; const o = NP.slowOf(r); p.str = o.str; p.hunger = o.hunger; p.sleep = o.sleep; p.flash.on = o.flash; p.away = o.away; p.rest = o.rest; }
     for (const [id, a] of fr.p) { const p = S.players[id]; if (!p) continue; p.swing = a[5]; p.cd = a[6];
       if (id === G.PID) { const dx = a[0] - p.x, dz = a[1] - p.z, err = Math.hypot(dx, dz), moving = Math.hypot(p.in.x, p.in.z) > .1;   // мягкая коррекция предсказания — по «текущей» строке каждый снимок

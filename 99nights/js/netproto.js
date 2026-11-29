@@ -35,10 +35,11 @@ export function applySnap(cur, m) {
 }
 export const slowOf = r => ({ str: r[1], hunger: r[2], sleep: r[3] / Q, flash: !!r[4], away: !!r[5], rest: r[6] / Q });
 export const metaOf = r => ({ id: r[0], k: r[1], st: r[2], dead: r[3] / Q, leave: !!r[4] });
-// мир-дельта → применить к состоянию S (узлы по id, сундук, постройки, верстак, уровень костра, первый огонь, рюкзаки по слоту)
+// мир-дельта → применить к состоянию S (узлы по id, сундук, постройки, верстак, уровень костра, первый огонь, пол ночи 1, ветка в день 2, рюкзаки по слоту)
 export function applyWorld(S, nodeMap, slots, w) {
   for (const [id, alive, berry, loot, hp] of w.nd || []) { const n = nodeMap.get(id); if (n) { n.alive = !!alive; n.berry = !!berry; n.loot = !!loot; n.hp = hp / Q; } }
   if (w.ch) CH.forEach((k, j) => S.chest[k] = w.ch[j]);
   if (w.b) S.builds = w.b.map(([id, k, x, z, ry]) => ({ id, k, x: x / Q, z: z / Q, ry: ry / Q })); if (w.bl != null) S.bench.lv = w.bl; if (w.lv != null) S.fire.lv = w.lv; if (w.fl != null) S.firstLight = !!w.fl;
+  if (w.nf != null) S.n1Floor = w.nf ? 1 : 0; if (w.fd != null) S.n1Fed = w.fd ? 1 : 0;   // v0.10.14: n1Floor и «ветку уже положили» — как fl, иначе в коопе нет подсказки утра (QA22-01)
   for (const [i, inv, has, ch] of w.iv || []) { const p = S.players[slots[i]]; if (!p) continue; INV.forEach((k, j) => p.inv[k] = inv[j]); HAS.forEach((k, j) => p.has[k] = !!(has & 1 << j)); p.flash.charge = ch; }
 }
