@@ -2,10 +2,10 @@
 //   число игроков приходит из меню Тапышей (?players=1|2|4), итог игры уходит хосту событиями (см. EMBED.md).
 // Вся игровая логика — в js/sim.js (чистое сериализуемое состояние + команды), клиент её только рисует.
 import * as THREE from 'three';
-import { ASSETS, PET_MODELS } from './assets.js?v=0.10.14';
-import * as SIM from './sim.js?v=0.10.14';
-import { GameSfx } from './sfx.js?v=0.10.14';
-import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.10.14';
+import { ASSETS, PET_MODELS } from './assets.js?v=0.10.15';
+import * as SIM from './sim.js?v=0.10.15';
+import { GameSfx } from './sfx.js?v=0.10.15';
+import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.10.15';
 const { CFG, PETS, RECIPES, STAGES } = SIM;
 
 // ---------- параметры ----------
@@ -17,7 +17,7 @@ const DEBUG = Q.get('debug') === '1';
 const NOADAPT = Q.has('noadapt');
 // QA-флаг (только вместе с ?debug=1): night=N — сразу соло в ночь N (1–12) со стартовым набором этой части игры
 const QA_NIGHT = DEBUG && Q.has('night') ? Math.max(1, Math.min(12, Math.floor(+Q.get('night')) || 1)) : 0;
-const VERSION = '0.10.14';
+const VERSION = '0.10.15';
 // v0.9 (решение владельца): игра на 1, 2 или 4 игроков; число — из меню Тапышей: ?players=1|2|4, нет или другое значение → 1. Трёх нет.
 const PLAYERS = ['1', '2', '4'].includes(Q.get('players')) ? +Q.get('players') : 1;
 const TUT_KEY = '99n_tut', MUTE_KEY = '99n_mute'; let PID = 'p1';   // в localStorage — только «обучение пройдено» и звук; прогресса ночей нет
@@ -415,7 +415,7 @@ let ZZ_TEX = null, BEAM = null;
 // SlotAccent (узелок) не трогаем; геометрия запекается с цветами вершин один раз на цвет, материал — общий питомцев (ночная обводка). +1 draw call на питомца.
 const SCARF_AT = { raccoon: [.47, 1], capybara: [.47, 1.05], dragon: [.48, 1], goose: [.50, .95] }; let scarfP = null; const scarfGeo = {};
 // v0.8: модели художника обновляются под тем же именем — версия в URL, чтобы кэш браузера/Pages не отдавал старые .glb
-function vu(u) { return u + '?v=0.10.14'; }
+function vu(u) { return u + '?v=0.10.15'; }
 function loadScarf() { return scarfP || (scarfP = getLoader().then(L => L.loadAsync(vu('models/art/slot_scarf.glb'))).then(g => { const root = g.scene; root.updateMatrixWorld(true); const ms = []; root.traverse(o => { if (o.isMesh) ms.push(o); }); return { root, ms }; })); }
 function scarfMesh(sc, petK, color) { let g = scarfGeo[color];
   if (!g) { for (const o of sc.ms) if (o.material.name === 'SlotColor') o.material.color = new THREE.Color(color); g = scarfGeo[color] = bakePetMeshes(sc.ms, new THREE.Matrix4().copy(sc.root.matrixWorld).invert()).geometry; }
@@ -817,11 +817,10 @@ function stateCalc() {
     const upgOn = !night && S.fire.fuel > 0 && fr >= .25 && SIM.fireUpgPaid(S, p), r = MSG.st.upg || (MSG.st.upg = { on: false, shownAt: -1e9 }), bnr = MSG.banner && MSG.banner.until > MSG.clock;
     if (!upgOn) r.on = false; else { r.on = true; if (!bnr) { if (MSG.clock - r.shownAt >= 60) r.shownAt = MSG.clock; if (MSG.clock - r.shownAt < 3) return { key: 'upg', text: 'Улучши костёр', prio: 5 }; } } }
   // 6: цель дня
-  // v0.10.12: за минуту до ночи 2 при < 4 веток в рюкзаке — «Возьми ветки на ночь» на 3 с, приоритет цели дня; в очередь не кладём
-  if (!night && S.night === 2 && S.n1Floor && SIM.dayLen(S) - S.t <= 60 && (p.inv.stick || 0) < 4) {   // v0.10.14 QA22-02: только после пола ночи 1, соло и кооп
-    const r = MSG.st.duskN2 || (MSG.st.duskN2 = { on: false, shownAt: -1e9 });
-    if (!r.on) { r.on = true; r.shownAt = MSG.clock; }
-    if (MSG.clock - r.shownAt < 3) return { key: 'goal:duskN2', text: 'Возьми ветки на ночь', prio: 6 };
+  // v0.10.15 QA23-01: «Возьми ветки на ночь» в последние 25 с дня 2 (как «Ветки в рюкзак»), 3 с, только после пола; факт показа — в S.duskN2 / S.duskN2At, переживает resync
+  if (!night && S.night === 2 && S.n1Floor && SIM.dayLen(S) - S.t <= 25 && (p.inv.stick || 0) < 4) {   // v0.10.14/15 QA22-02: только после пола ночи 1, соло и кооп
+    if (!S.duskN2) { S.duskN2 = 1; S.duskN2At = S.t; }
+    if (S.t - (S.duskN2At || 0) < 3) return { key: 'goal:duskN2', text: 'Возьми ветки на ночь', prio: 6 };
   }
   if (S.fire.fuel <= 0) return night ? null : { key: 'goal:out', text: 'Разожги костёр', prio: 6 };
   if (night) return null;
@@ -1256,7 +1255,7 @@ const API = { get msg() { return MSG; }, get S() { return S; }, setS: v => { S =
   initWorld, startPlay, startCam, playCam, only, toast, hint, showNet, idle, handleEvents, syncNodes, syncBuilds, sessionStart, sessionEnd, clearToasts, PLAYERS, PV, scene, camera, THREE, sfx, IC, me, input, setPause };
 (async () => {
   idle(); only('loading'); loop();
-  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.10.14') : null;
+  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.10.15') : null;
   const assetsP = loadStaticAssets().catch(e => console.warn('assets', e.message));
   try { await Promise.race([loadPet(pet), new Promise(r => setTimeout(r, 6000))]); } catch (e) { console.warn('pet', e.message); }
   await Promise.race([assetsP, new Promise(r => setTimeout(r, 8000))]); prewarm(); $('loading').classList.add('hide'); window.__g.ready = true;

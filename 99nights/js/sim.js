@@ -365,9 +365,9 @@ export function step(s, dt, cmds = []) {
   for (const c of cmds) apply(s, c);
   if (s.result) return;
   const g = dt * s.timeScale; s.t += g;
-  let n1Stock = false;   // v0.10.13: после пола ночи 1 на рассвете дня 2 один раз поднять костёр до 50%
+  let n1Stock = false;   // v0.10.13/15: после пола ночи 1 на рассвете дня 2 и дня 3 поднять костёр до 50%
   if (s.phase === 'day' && s.t >= dayLen(s)) startNight(s);
-  else if (s.phase === 'night' && s.t >= nightLen(s)) { n1Stock = s.night === 1 && !!s.n1Floor; dawn(s); if (s.result) return; }
+  else if (s.phase === 'night' && s.t >= nightLen(s)) { n1Stock = s.night <= 2 && !!s.n1Floor; dawn(s); if (s.result) return; }
   while (s.spawnQ.length && s.phase === 'night' && s.t >= s.spawnQ[0][0]) spawn(s, s.spawnQ.shift()[1]);
   // костёр: в самый первый соло-старт он не горит, пока его не разожгут (и не тает)
   const night = s.phase === 'night';
