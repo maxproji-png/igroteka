@@ -6,7 +6,7 @@ const q = v => Math.round((v || 0) * Q), wrap = a => Math.atan2(Math.sin(a), Mat
 const trim = (a, min) => { while (a.length > min && a[a.length - 1] === 0) a.pop(); return a; };
 export const slotsOf = s => Object.keys(s.players);                                              // порядок вставки = порядок лобби = слот
 export const pRow = (p, i) => trim([i, q(p.x), q(p.z), q(wrap(p.face || 0)), q(p.vx), q(p.vz), q(Math.max(0, p.swing || 0)), q(Math.max(0, p.cd || 0))], 3);   // быстрые поля игрока
-export const sRow = (p, i) => [i, Math.round(p.str), Math.round(p.hunger), q(p.sleep), p.flash.on ? 1 : 0, p.away ? 1 : 0, q(p.rest)];   // медленные
+export const sRow = (p, i) => [i, Math.round(p.str), Math.round(p.hunger), q(p.sleep), p.flash.on ? 1 : 0, p.away ? 1 : 0, q(p.rest), p.duskN2 ? 1 : 0, q(p.duskN2At || 0)];   // медленные; v0.10.16 QA24-01: показ «Возьми ветки на ночь» на игрока
 export const eRow = e => trim([e.id, q(e.x), q(e.z), q(wrap(e.ry || 0)), q(e.y)], 3);
 export const mRow = e => [e.id, e.k, e.st || '', q(e.dead), e.leave ? 1 : 0];
 export const nRow = n => [n.id, n.alive ? 1 : 0, n.berry ? 1 : 0, n.loot ? 1 : 0, q(n.hp)];
@@ -33,7 +33,7 @@ export function applySnap(cur, m) {
   for (const [id, r] of cur.e) E.set(id, [d(r[1]), d(r[2]), d(r[4]), d(r[3])]);
   return { p: P, e: E };
 }
-export const slowOf = r => ({ str: r[1], hunger: r[2], sleep: r[3] / Q, flash: !!r[4], away: !!r[5], rest: r[6] / Q });
+export const slowOf = r => ({ str: r[1], hunger: r[2], sleep: r[3] / Q, flash: !!r[4], away: !!r[5], rest: r[6] / Q, duskN2: r[7] ? 1 : 0, duskN2At: (r[8] || 0) / Q });
 export const metaOf = r => ({ id: r[0], k: r[1], st: r[2], dead: r[3] / Q, leave: !!r[4] });
 // мир-дельта → применить к состоянию S (узлы по id, сундук, постройки, верстак, уровень костра, первый огонь, пол ночи 1, ветка в день 2, рюкзаки по слоту)
 export function applyWorld(S, nodeMap, slots, w) {
