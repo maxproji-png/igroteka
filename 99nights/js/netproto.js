@@ -41,6 +41,5 @@ export function applyWorld(S, nodeMap, slots, w) {
   if (w.ch) CH.forEach((k, j) => S.chest[k] = w.ch[j]);
   if (w.b) S.builds = w.b.map(([id, k, x, z, ry]) => ({ id, k, x: x / Q, z: z / Q, ry: ry / Q })); if (w.bl != null) S.bench.lv = w.bl; if (w.lv != null) S.fire.lv = w.lv; if (w.fl != null) S.firstLight = !!w.fl;
   if (w.nf != null) S.n1Floor = w.nf ? 1 : 0; if (w.fd != null) S.n1Fed = w.fd ? 1 : 0;   // v0.10.14: n1Floor и «ветку уже положили» — как fl, иначе в коопе нет подсказки утра (QA22-01)
-  if (w.dn != null) S.duskN2 = w.dn ? 1 : 0; if (w.da != null) S.duskN2At = w.da / 100;   // v0.10.15 QA23-01: факт показа «Возьми ветки на ночь»
   for (const [i, inv, has, ch] of w.iv || []) { const p = S.players[slots[i]]; if (!p) continue; INV.forEach((k, j) => p.inv[k] = inv[j]); HAS.forEach((k, j) => p.has[k] = !!(has & 1 << j)); p.flash.charge = ch; }
 }

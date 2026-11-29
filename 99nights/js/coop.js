@@ -3,8 +3,8 @@
 // Сервер авторитарен (тот же sim.js). Клиент шлёт команды; свой питомец — предсказание (SIM.moveP) с мягкой коррекцией,
 // чужие питомцы и враги — интерполяция по буферу снимков (~120 мс назад). Мир (узлы, сундук, постройки, рюкзаки) — сообщением 'world'.
 // v0.8.2: компактный дельта-протокол (js/netproto.js): snap/world несут только изменения; полное состояние — 'start'/'resync'.
-import * as SIM from './sim.js?v=0.10.16';
-import * as NP from './netproto.js?v=0.10.16';
+import * as SIM from './sim.js?v=0.10.17';
+import * as NP from './netproto.js?v=0.10.17';
 const { PETS, STAGES } = SIM;
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -77,8 +77,7 @@ export function initCoop(G, url, players) {
     const S = G.S; if (!st.active || !S || !st.cur) return; const fr = NP.applySnap(st.cur, m); st.snaps.push({ at: performance.now(), p: fr.p, e: fr.e }); if (st.snaps.length > 30) st.snaps.shift();
     S.t = m.t / 100; S.phase = NP.PH[m.ph]; S.fire.fuel = m.f / 10; if (m.n != null) S.night = m.n; if (m.lv != null) S.fire.lv = m.lv; if (m.wx) S.wx = m.wx; if (m.res) S.result = m.res;
     if (m.nf != null) S.n1Floor = m.nf ? 1 : 0; if (m.fd != null) S.n1Fed = m.fd ? 1 : 0;   // v0.10.14 QA22-01
-    if (m.dn != null) S.duskN2 = m.dn ? 1 : 0; if (m.da != null) S.duskN2At = m.da / 100;   // v0.10.15 QA23-01
-    for (const [i, r] of st.cur.s) { const p = S.players[st.cur.slots[i]]; if (!p) continue; const o = NP.slowOf(r); p.str = o.str; p.hunger = o.hunger; p.sleep = o.sleep; p.flash.on = o.flash; p.away = o.away; p.rest = o.rest; if (o.duskN2 != null) { p.duskN2 = o.duskN2 ? 1 : 0; p.duskN2At = o.duskN2At || 0; } }   // v0.10.16 QA24-01
+    for (const [i, r] of st.cur.s) { const p = S.players[st.cur.slots[i]]; if (!p) continue; const o = NP.slowOf(r); p.str = o.str; p.hunger = o.hunger; p.sleep = o.sleep; p.flash.on = o.flash; p.away = o.away; p.rest = o.rest; if (o.duskN2) { p.duskN2 = 1; if (!(p.duskN2At > 0)) p.duskN2At = o.duskN2At || 0; } }   // v0.10.16/17 QA24-01 / QA25-01: не затирать локальный показ нулём из снимка
     for (const [id, a] of fr.p) { const p = S.players[id]; if (!p) continue; p.swing = a[5]; p.cd = a[6];
       if (id === G.PID) { const dx = a[0] - p.x, dz = a[1] - p.z, err = Math.hypot(dx, dz), moving = Math.hypot(p.in.x, p.in.z) > .1;   // мягкая коррекция предсказания — по «текущей» строке каждый снимок
         if (err > 2.5 || p.sleep > 0 || p.rest > 0) { p.x = a[0]; p.z = a[1]; } else { const k = moving ? .06 : .3; p.x += dx * k; p.z += dz * k; } } }
@@ -166,5 +165,6 @@ export function initCoop(G, url, players) {
   // ---------- автозапуск: переподключение после перезагрузки страницы, иначе вход в матч ----------
   (async () => { const tok = sessionStorage.getItem(RT_KEY); if (tok) { if (await reconnect(tok, 2)) return; } connect(); })();
 
-  return { active: () => st.active && !!st.room, send, frame, state: st, leave, connect, get room() { return st.room; } };
+  function noteDuskN2(at) { if (st.room && st.active) st.room.send('duskN2', { at: +at || 0 }); }   // v0.10.17 QA25-01: факт первого показа — на сервер, resync не сбрасывает
+  return { active: () => st.active && !!st.room, send, noteDuskN2, frame, state: st, leave, connect, get room() { return st.room; } };
 }
