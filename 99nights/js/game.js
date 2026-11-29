@@ -2,10 +2,10 @@
 //   число игроков приходит из меню Тапышей (?players=1|2|4), итог игры уходит хосту событиями (см. EMBED.md).
 // Вся игровая логика — в js/sim.js (чистое сериализуемое состояние + команды), клиент её только рисует.
 import * as THREE from 'three';
-import { ASSETS, PET_MODELS } from './assets.js?v=0.10.10';
-import * as SIM from './sim.js?v=0.10.10';
-import { GameSfx } from './sfx.js?v=0.10.10';
-import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.10.10';
+import { ASSETS, PET_MODELS } from './assets.js?v=0.10.11';
+import * as SIM from './sim.js?v=0.10.11';
+import { GameSfx } from './sfx.js?v=0.10.11';
+import { GameVFX, applyCampfireHalo } from './fx/vfx.js?v=0.10.11';
 const { CFG, PETS, RECIPES, STAGES } = SIM;
 
 // ---------- параметры ----------
@@ -17,7 +17,7 @@ const DEBUG = Q.get('debug') === '1';
 const NOADAPT = Q.has('noadapt');
 // QA-флаг (только вместе с ?debug=1): night=N — сразу соло в ночь N (1–12) со стартовым набором этой части игры
 const QA_NIGHT = DEBUG && Q.has('night') ? Math.max(1, Math.min(12, Math.floor(+Q.get('night')) || 1)) : 0;
-const VERSION = '0.10.10';
+const VERSION = '0.10.11';
 // v0.9 (решение владельца): игра на 1, 2 или 4 игроков; число — из меню Тапышей: ?players=1|2|4, нет или другое значение → 1. Трёх нет.
 const PLAYERS = ['1', '2', '4'].includes(Q.get('players')) ? +Q.get('players') : 1;
 const TUT_KEY = '99n_tut', MUTE_KEY = '99n_mute'; let PID = 'p1';   // в localStorage — только «обучение пройдено» и звук; прогресса ночей нет
@@ -415,7 +415,7 @@ let ZZ_TEX = null, BEAM = null;
 // SlotAccent (узелок) не трогаем; геометрия запекается с цветами вершин один раз на цвет, материал — общий питомцев (ночная обводка). +1 draw call на питомца.
 const SCARF_AT = { raccoon: [.47, 1], capybara: [.47, 1.05], dragon: [.48, 1], goose: [.50, .95] }; let scarfP = null; const scarfGeo = {};
 // v0.8: модели художника обновляются под тем же именем — версия в URL, чтобы кэш браузера/Pages не отдавал старые .glb
-function vu(u) { return u + '?v=0.10.10'; }
+function vu(u) { return u + '?v=0.10.11'; }
 function loadScarf() { return scarfP || (scarfP = getLoader().then(L => L.loadAsync(vu('models/art/slot_scarf.glb'))).then(g => { const root = g.scene; root.updateMatrixWorld(true); const ms = []; root.traverse(o => { if (o.isMesh) ms.push(o); }); return { root, ms }; })); }
 function scarfMesh(sc, petK, color) { let g = scarfGeo[color];
   if (!g) { for (const o of sc.ms) if (o.material.name === 'SlotColor') o.material.color = new THREE.Color(color); g = scarfGeo[color] = bakePetMeshes(sc.ms, new THREE.Matrix4().copy(sc.root.matrixWorld).invert()).geometry; }
@@ -758,7 +758,8 @@ const icoTxt = (k, n) => `+${n} <span style="display:inline-block;width:20px;hei
 
 // ---------- обучение показом и состояния (v0.10.5) ----------
 // Обучение — только первый соло-заход (localStorage 99n_tut не задан): стрелка над местом + подпись из 2–3 слов, шаг закрывается сам, когда игрок это сделал. Без кнопок «Понятно» / «Пропустить».
-//   Руби дерево → Подбери ветки → Ветки в костёр (стрелка над кнопкой, она пульсирует; первые ветки этой же кнопкой разжигают костёр, отдельного шага нет) → Крафт тут (над кнопкой «Крафт»). Всегда 4 шага, и если костёр на старте уже горит, и если нет.
+//   Руби дерево → Подбери ветки → Ветки в костёр (стрелка над кнопкой, она пульсирует; первые ветки этой же кнопкой разжигают костёр, отдельного шага нет) → Крафт тут (над кнопкой «Крафт»).
+//   v0.10.11: если костёр уже разожжён до шага 3, шаг «Ветки в костёр» засчитывается и не показывается — после «Подбери ветки» сразу «Крафт тут». Стрелка на шаге 3 не застревает.
 const TUT_STEPS = [
   { id: 'chop', t: 'Руби дерево', at: () => (S && S.nodes.find(n => n.alive && n.k === 'tree' && n.start)) || nearestNode('tree') },   // v0.10.8: обучение указывает на стартовое дерево в кадре
   { id: 'gather', t: 'Подбери ветки', at: () => nearestNode('branch') },
@@ -780,10 +781,12 @@ const TUT = { on: false, i: 0, log: [],
   ev(t, e, nn) { if (!this.on) return; const id = TUT_STEPS[Math.min(this.i, TUT_STEPS.length - 1)].id;
     if (t === 'fuel' && id === 'carry') this.go('craft');   // и розжиг первыми ветками, и подкидывание в уже горящий — один шаг «Ветки в костёр»
     else if (t === 'hit' && id === 'chop') this.go('gather');
-    else if (t === 'gain' && e.k === 'stick' && (id === 'chop' || id === 'gather') && nn && nn.k === 'branch') this.go('carry');
+    else if (t === 'gain' && e.k === 'stick' && (id === 'chop' || id === 'gather') && nn && nn.k === 'branch') this.go(S.fire.fuel > 0 ? 'craft' : 'carry');   // v0.10.11: костёр уже горит — шаг 3 пропускаем
     else if (t === 'craftOpen' && id === 'craft') this.stop(true);
     else if (t === 'night' || t === 'dawn') this.stop(true); },   // ночь до конца обучения = «обучения не было»: стрелки убираются в stop, бейдж «!» — утром дня 2
-  update(dt) { if (!this.on || mode !== 'play') return; this.i = Math.min(this.i, TUT_STEPS.length - 1); const id = TUT_STEPS[this.i].id;
+  update(dt) { if (!this.on || mode !== 'play') return;
+    if (TUT_STEPS[Math.min(this.i, TUT_STEPS.length - 1)].id === 'carry' && S.fire.fuel > 0) this.go('craft');   // v0.10.11: стрелка не застревает на «Ветки в костёр», если костёр уже горит
+    this.i = Math.min(this.i, TUT_STEPS.length - 1); const id = TUT_STEPS[this.i].id;
     const at = TUT_STEPS[this.i].at(), w = at && at.btn == null && at.x != null ? at : null, wy = w ? (w.x === 0 && w.z === 0 ? 2.8 : 1.9) : 0;
     tutArrow.visible = !!(w && worldOnScr(w.x, wy + .4, w.z));
     if (w) { tutArrow.position.set(w.x, wy + Math.abs(Math.sin(performance.now() * .005)) * .35, w.z); tutArrow.rotation.y += dt * 2; } } };
@@ -1244,7 +1247,7 @@ const API = { get msg() { return MSG; }, get S() { return S; }, setS: v => { S =
   initWorld, startPlay, startCam, playCam, only, toast, hint, showNet, idle, handleEvents, syncNodes, syncBuilds, sessionStart, sessionEnd, clearToasts, PLAYERS, PV, scene, camera, THREE, sfx, IC, me, input, setPause };
 (async () => {
   idle(); only('loading'); loop();
-  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.10.10') : null;
+  const coopP = NET && PLAYERS > 1 && !QA_NIGHT ? import('./coop.js?v=0.10.11') : null;
   const assetsP = loadStaticAssets().catch(e => console.warn('assets', e.message));
   try { await Promise.race([loadPet(pet), new Promise(r => setTimeout(r, 6000))]); } catch (e) { console.warn('pet', e.message); }
   await Promise.race([assetsP, new Promise(r => setTimeout(r, 8000))]); prewarm(); $('loading').classList.add('hide'); window.__g.ready = true;

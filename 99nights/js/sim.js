@@ -72,6 +72,7 @@ export const stageNight = s => s.night - STAGES[s.stage - 1].from + 1;         /
 export const stageLen = s => STAGES[s.stage - 1].to - STAGES[s.stage - 1].from + 1;
 export const fireMax = s => CFG.FUEL_MAX[s.fire.lv];
 export const fireWeak = s => s.fire.fuel / fireMax(s) < .15;   // v0.10.5 §26 пощада: порог «гаснущего» костра
+function holdN1(s, was) { if (s.night === 1 && s.phase === 'night' && was > 0) s.fire.fuel = Math.max(s.fire.fuel, fireMax(s) * .1); }   // v0.10.11: только ночь 1, пол 10%; «гаснет» (<25 %) и милость (<15 %) как были
 export const blowMul = s => fireWeak(s) ? .5 : 1;   // все враги дуют вдвое слабее, пока костёр ниже 15 %
 export const lightR = s => s.fire.fuel <= 0 ? 0 : CFG.LIGHT[s.fire.lv] * (.55 + .45 * Math.sqrt(s.fire.fuel / fireMax(s))) * (s.wx.fog > .5 ? .92 : 1) + (count(s, 'lamp') ? 2 : 0) - mothCover(s);
 const mothCover = s => Math.min(3, s.enemies.filter(e => e.k === 'moth' && e.st === 'land' && !e.dead).length * .7);   // мотыльки «окутывают» пламя
@@ -138,7 +139,7 @@ export function stumpAccess(s, n, lv = 1) {   // → { px, pz } точка по�
     if (o.alive && o.k !== 'rock' && hyp(o.x - px, o.z - pz) - r < 1.5) return null; }   // у точки подхода цель — именно пень
   return { px, pz }; }
 export const reachStump = (s, lv = 1) => s.nodes.filter(n => n.k === 'stump' && n.alive && n.loot).sort((a, b) => hyp(a.x, a.z) - hyp(b.x, b.z)).find(n => stumpAccess(s, n, lv)) || null;
-// v0.10.10: стартовое дерево за костром наискосок, смещение вбок 3–4 м (сторона сундука:
+// v0.10.11: стартовое дерево за костром наискосок, смещение вбок 2,9–4,1 м (сторона сундука:
 // справа от костра прямой путь упирается в верстак). Путь от точки появления (0; 4,2)
 // до зоны рубки — прямой, не длиннее 10 м (~2,5 с). Общий s.rng не трогаем. Правило «пень в 16 м» — сразу после.
 function ensureStartTree(s) {
@@ -371,7 +372,7 @@ export function step(s, dt, cmds = []) {
   const night = s.phase === 'night';
   if (s.fire.fuel > 0) { let burn = burnRate(s);
     for (const p of Object.values(s.players)) if (PETS[p.pet].fireSave < 1 && hyp(p.x, p.z) < 4) burn *= PETS[p.pet].fireSave;
-    s.fire.fuel = Math.max(0, s.fire.fuel - burn * g); if (s.fire.fuel <= 0) ev(s, { t: 'fireOut' }); }
+    const was = s.fire.fuel; s.fire.fuel = Math.max(0, s.fire.fuel - burn * g); holdN1(s, was); if (s.fire.fuel <= 0) ev(s, { t: 'fireOut' }); }
   const LR = lightR(s), OR = openR(s);
   for (const p of Object.values(s.players)) stepPlayer(s, p, dt, g, LR, OR, night);
   for (let i = s.enemies.length - 1; i >= 0; i--) stepEnemy(s, s.enemies[i], dt, g, LR);
@@ -439,13 +440,13 @@ function stepEnemy(s, e, dt, g, LR) {
     honk(s, e, ps, df - (s.fire.lv === 3 ? 2 : 1.7), sp);
     const d = moveTo(s, e, 0, 0, sp, dt); e.st = d < (s.fire.lv === 3 ? 2 : 1.7) ? 'blow' : 'go';
     // v0.8 (§10): урон 1,5 / 2,5 / 3,5 ед/с; дует до толчка, но не дольше 8 с (ночи 1–3) / 20 с (10–12); 4–9 — без лимита, как v0.7.0
-    if (e.st === 'blow' && s.fire.fuel > 0) { s.fire.fuel = Math.max(0, s.fire.fuel - mistDmg(s.night) * blowMul(s) * g); if ((e.cd -= dt) <= 0) { e.cd = 1.2; ev(s, { t: 'blow', id: e.id }); }
+    if (e.st === 'blow' && s.fire.fuel > 0) { const was = s.fire.fuel; s.fire.fuel = Math.max(0, s.fire.fuel - mistDmg(s.night) * blowMul(s) * g); holdN1(s, was); if ((e.cd -= dt) <= 0) { e.cd = 1.2; ev(s, { t: 'blow', id: e.id }); }
       const mb = mistMaxBlow(s.night); if (mb && (e.bt = (e.bt || 0) + g) >= mb) { e.leave = true; ev(s, { t: 'tired', k: 'mist', id: e.id, x: e.x, z: e.z }); } }
   } else if (e.k === 'moth') { // лунный мотылёк: летит на свет, садится на костёр и окутывает пламя
     if (nb) { e.lit += dt; if (e.lit > .3) { e.dead = 1; ev(s, { t: 'poof', k: 'moth', x: e.x, z: e.z }); return; } } else e.lit = Math.max(0, e.lit - dt);
     if (e.st !== 'land') honk(s, e, ps, df - 1.1, 2.1);
     const tx = Math.cos(e.ph) * .5, tz = Math.sin(e.ph) * .5, d = moveTo(s, e, tx, tz, e.st === 'land' ? .3 : 2.1, dt, 30); e.ph += dt * .8;
-    if (d < 1.1 && s.fire.fuel > 0) { if (e.st !== 'land') ev(s, { t: 'mothLand', id: e.id }); e.st = 'land'; e.y = Math.max(1.25, e.y - dt * 2); s.fire.fuel = Math.max(0, s.fire.fuel - CFG.MOTH_DMG * blowMul(s) * g); }
+    if (d < 1.1 && s.fire.fuel > 0) { if (e.st !== 'land') ev(s, { t: 'mothLand', id: e.id }); e.st = 'land'; e.y = Math.max(1.25, e.y - dt * 2); const was = s.fire.fuel; s.fire.fuel = Math.max(0, s.fire.fuel - CFG.MOTH_DMG * blowMul(s) * g); holdN1(s, was); }
     else { e.st = 'go'; e.y = 1.8 + Math.sin(s.t * 3 + e.id) * .4; }
   } else if (e.k === 'crow') { // сонный ворон: садится на сундук или костёр и таскает запасы
     // v0.8.1 (§11.6): во всех ночах улетает насовсем только после толчка либо через 15 с у цели, подход не спугивает;
@@ -457,7 +458,7 @@ function stepEnemy(s, e, dt, g, LR) {
     if (e.st !== 'peck') honk(s, e, ps, hyp(e.x - T.x, e.z - T.z) - .3, 4);
     const d = moveTo(s, e, T.x, T.z, 4, dt, 30); e.y = d > 3 ? Math.min(4, e.y + dt * 2) : Math.max(onChest ? 1.1 : 1.3, e.y - dt * 3);
     if (d < .3 && (e.pt = (e.pt || 0) + g) >= CFG.CROW_STAY) { e.leave = true; ev(s, { t: 'tired', k: 'crow', id: e.id, x: e.x, z: e.z }); return; }
-    if (d < .3) { e.st = 'peck'; if ((e.cd -= g) <= 0) { e.cd = 2.5; if (chestHas) { const ks = RES.filter(k => s.chest[k] > 0), k = ks[Math.floor(rand(s) * ks.length)]; s.chest[k]--; ev(s, { t: 'steal', k, x: e.x, z: e.z }); } else if (!early && s.fire.fuel > 0) { s.fire.fuel = Math.max(0, s.fire.fuel - 4 * blowMul(s)); ev(s, { t: 'peck', x: e.x, z: e.z }); } } }
+    if (d < .3) { e.st = 'peck'; if ((e.cd -= g) <= 0) { e.cd = 2.5; if (chestHas) { const ks = RES.filter(k => s.chest[k] > 0), k = ks[Math.floor(rand(s) * ks.length)]; s.chest[k]--; ev(s, { t: 'steal', k, x: e.x, z: e.z }); } else if (!early && s.fire.fuel > 0) { const was = s.fire.fuel; s.fire.fuel = Math.max(0, s.fire.fuel - 4 * blowMul(s)); holdN1(s, was); ev(s, { t: 'peck', x: e.x, z: e.z }); } } }
   } else if (e.k === 'moose') { // Лунный Лось: держится у края света, пугает во тьме. v0.10.5 §26: порог «ниже 15 % — идёт к костру» перевёрнут — к гаснущему костру не идёт, а если уже дул, уходит.
     e.cd -= dt; const late = s.night >= 7, weak = fireWeak(s);
     // на этапе 7–12 Лось чуть дольше не отступает от одного фонарика; два фонарика — сразу
