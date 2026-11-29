@@ -47,7 +47,7 @@ export const SLOT_COLORS = ['#ff6b7f', '#4f9dff', '#ffc83c', '#9b6bff'];   // v0
 // Рецепты GDD v0.5 (соло-стоимости). at: где крафтится; bench: нужный уровень верстака; upg: масштабируется в коопе.
 export const RECIPES = [
   { id: 'pie',     name: 'Пирожок',            at: 'fire',  cost: { berry: 3 }, desc: '+70% сытости и немного сил' },
-  { id: 'fire2',   name: 'Костёр · ур. 2',     at: 'fire',  upg: true, cost: { stick: 15, stone: 5 }, desc: 'Круг света 12 м, открывает больше леса', ok: s => s.fire.lv === 1, done: s => s.fire.lv >= 2 },
+  { id: 'fire2',   name: 'Костёр · ур. 2',     at: 'fire',  upg: true, cost: { stick: 8, stone: 5 }, desc: 'Круг света 12 м, открывает больше леса', ok: s => s.fire.lv === 1, done: s => s.fire.lv >= 2 },
   { id: 'fire3',   name: 'Костёр · ур. 3',     at: 'fire',  upg: true, cost: { stick: 30, stone: 10, cloth: 3 }, desc: 'Свет 16 м, вся карта', ok: s => s.fire.lv === 2, done: s => s.fire.lv >= 3, need: s => s.fire.lv < 2 ? 'Нужен ур. 2' : '' },
   { id: 'flash',   name: 'Фонарик',            at: 'bench', bench: 1, cost: { stick: 4, stone: 3 }, desc: 'Луч отпугивает тени, заряд у костра', ok: (s, p) => !p.has.flash, done: (s, p) => p.has.flash },
   { id: 'basket',  name: 'Корзинка',           at: 'bench', bench: 1, cost: { stick: 5, cloth: 2 }, desc: 'Рюкзак 12 слотов', ok: (s, p) => !p.has.basket, done: (s, p) => p.has.basket },
