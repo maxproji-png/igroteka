@@ -138,28 +138,52 @@ export function stumpAccess(s, n, lv = 1) {   // → { px, pz } точка по�
     if (o.alive && o.k !== 'rock' && hyp(o.x - px, o.z - pz) - r < 1.5) return null; }   // у точки подхода цель — именно пень
   return { px, pz }; }
 export const reachStump = (s, lv = 1) => s.nodes.filter(n => n.k === 'stump' && n.alive && n.loot).sort((a, b) => hyp(a.x, a.z) - hyp(b.x, b.z)).find(n => stumpAccess(s, n, lv)) || null;
-// v0.10.9: стартовое дерево в южном конусе (~23–26° от оси костёр→юг, r 9,8–11,2),
-// чтобы камера стояла за питомцем, костёр был впереди, а дерево — дальше за костром.
-// Общий s.rng не трогаем (как ensureStump). Правило «пень в 16 м» применяется сразу после.
+// v0.10.10: стартовое дерево за костром наискосок, смещение вбок 3–4 м (сторона сундука:
+// справа от костра прямой путь упирается в верстак). Путь от точки появления (0; 4,2)
+// до зоны рубки — прямой, не длиннее 10 м (~2,5 с). Общий s.rng не трогаем. Правило «пень в 16 м» — сразу после.
 function ensureStartTree(s) {
-  const sx = 0, sz = 4.2, MIN_D = 9.8, MAX_D = 10.6, MIN_A = .40, MAX_A = .45;
-  const trees = s.nodes.filter(n => n.k === 'tree' && n.alive).sort((a, b) => hyp(a.x - sx, a.z - sz) - hyp(b.x - sx, b.z - sz));
-  const angs = (sg, a0, a1) => { const out = []; for (let v = .42; v <= a1 + 1e-9; v += .01) if (v >= a0) out.push(+(sg * v).toFixed(3)); for (let v = .41; v >= a0 - 1e-9; v -= .01) out.push(+(sg * v).toFixed(3)); return out; };
-  const aSouth = (x, z) => Math.atan2(x, -z);   // 0 — строго на юг от костра
-  const tryPlace = (t) => {
-    const d = hyp(t.x, t.z) || 1, a = aSouth(t.x, t.z);
-    if (d <= MAX_D + .05 && d >= MIN_D - .05 && Math.abs(a) >= MIN_A && Math.abs(a) <= MAX_A) { t.start = 1; return true; }
-    const x0 = t.x, z0 = t.z, sign = a >= 0 ? 1 : -1;
-    const place = (r0, r1, a0, a1, gap) => {
-      const ok = (x, z) => hyp(x, z) > 6.5 && s.nodes.every(o => o === t || hyp(o.x - x, o.z - z) > (o.r || .4) + gap);
-      for (const sg of [sign, -sign]) for (let r = r1; r >= r0 - .001; r -= .2) for (const ang of angs(sg, a0, a1)) {
-        const x = +(Math.sin(ang) * r).toFixed(2), z = +(-Math.cos(ang) * r).toFixed(2);
-        if (ok(x, z)) { t.x = x; t.z = z; t.moved = 1; t.start = 1; return true; } } return false; };
-    if (place(MIN_D, MAX_D, MIN_A, MAX_A, 1.2) || place(9.8, 10.8, .38, .46, 1.0) || place(9.8, 11.0, .36, .46, .85) || place(9.8, 11.0, .36, .48, .7) || place(9.8, 11.2, .36, .48, .55) || place(10.0, 11.2, .38, .47, .45) || place(10.0, 11.2, .38, .46, .35)) return true;
-    t.x = x0; t.z = z0; return false;
-  };
-  for (const t of trees) if (tryPlace(t)) return;
+  const sx = 0, sz = 4.2, trees = s.nodes.filter(n => n.k === 'tree' && n.alive).sort((a, b) => hyp(a.x - sx, a.z - sz) - hyp(b.x - sx, b.z - sz));
+  const fireR = (s.fire.lv === 3 ? 1.3 : 1) + CFG.PLAYER_R + .05, chestR = .7 + CFG.PLAYER_R + .05, benchR = .9 + CFG.PLAYER_R + .05;
+  const obsR = o => (o.k === 'tree' && !o.alive ? .3 : (o.r || .4) * (o.s || 1));
+  const radOf = t => (t.r || 0) * (t.s || 1) + 1.35;
+  const segClear = (t, bx, bz) => {
+    if (segD(0, 0, sx, sz, bx, bz) < fireR) return false;
+    if (segD(CFG.CHEST.x, CFG.CHEST.z, sx, sz, bx, bz) < chestR) return false;
+    if (segD(CFG.BENCH.x, CFG.BENCH.z, sx, sz, bx, bz) < benchR) return false;
+    for (const o of s.nodes) {
+      if (o === t) continue;
+      if ((o.alive || o.k === 'stump' || o.k === 'tree') && o.r && segD(o.x, o.z, sx, sz, bx, bz) < obsR(o) + CFG.PLAYER_R + .05) return false;
+      if (o.alive && o.k !== 'rock' && hyp(o.x - bx, o.z - bz) - (o.r || 0) * (o.s || 1) < 1.4) return false; }   // зона рубки — именно это дерево, не ветка по пути
+    return true; };
+  const walkClear = (bx, bz) => {
+    const limit = openR(s) - .4, steps = Math.max(8, Math.ceil(hyp(bx - sx, bz - sz) / .15)), pos = { x: 0, z: 0 };
+    for (let k = 1; k <= steps; k++) {
+      const u = k / steps, tx = sx + (bx - sx) * u, tz = sz + (bz - sz) * u; pos.x = tx; pos.z = tz;
+      collide(s, pos, CFG.PLAYER_R, limit); if (hyp(pos.x - tx, pos.z - tz) > .06) return false; }
+    return true; };
+  const bestAp = t => {
+    const rad = radOf(t); let best = null;
+    for (let i = 0; i < 24; i++) {
+      const a = i * Math.PI / 12, x = t.x + Math.cos(a) * rad, z = t.z + Math.sin(a) * rad, len = hyp(x - sx, z - sz);
+      if (len <= 10 && segClear(t, x, z) && walkClear(x, z) && (!best || len < best.len)) best = { x, z, len }; }
+    return best; };
+  const inBand = t => t.x <= -3 && t.x >= -4 && t.z <= -4.1 && t.z >= -6.6;
+  const okPos = (t, x, z, gap) => hyp(x, z) > 4.6 && hyp(x - CFG.CHEST.x, z - CFG.CHEST.z) > 2.2 && hyp(x - CFG.BENCH.x, z - CFG.BENCH.z) > 2.2
+    && s.nodes.every(o => o === t || hyp(o.x - x, o.z - z) > (o.r || .4) * (o.s || 1) + gap);
+  const placeOne = (t, xLo, xHi, zLo, zHi, gap) => {
+    const xs = [], zs = [];
+    for (let x = xLo; x <= xHi + 1e-9; x += .1) xs.push(+x.toFixed(2));
+    for (let z = zHi; z >= zLo - 1e-9; z -= .1) zs.push(+z.toFixed(2));
+    for (const z of zs) for (const xa of xs) {
+      const x = +(-xa).toFixed(2); if (!okPos(t, x, z, gap)) continue;
+      const px = t.x, pz = t.z; t.x = x; t.z = z;
+      if (bestAp(t)) { t.moved = 1; t.start = 1; return true; } t.x = px; t.z = pz; } return false; };
+  const tiers = [[3.2, 3.8, -5.6, -4.4, 1.2], [3.05, 3.95, -6.0, -4.2, 1.0], [3.0, 4.0, -6.2, -4.0, .85],
+    [2.95, 4.05, -6.4, -3.95, .7], [2.9, 4.1, -6.6, -3.85, .55], [2.85, 4.15, -6.8, -3.75, .45]];
+  for (const t of trees) if (inBand(t) && bestAp(t)) { t.start = 1; return; }
+  for (const tier of tiers) for (const t of trees) if (placeOne(t, ...tier)) return;
 }
+
 function ensureStump(s) {
   if (reachStump(s)) return; const st = s.nodes.filter(n => n.k === 'stump').sort((a, b) => hyp(a.x, a.z) - hyp(b.x, b.z))[0]; if (!st) return;
   let g = (s.seed * 7919 + 13) % 2147483646 + 1; const rnd = () => (g = g * 16807 % 2147483647) / 2147483647; const x0 = st.x, z0 = st.z;
