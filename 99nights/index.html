@@ -151,6 +151,7 @@ body.isnight #tut.warn{background:#fff1f1}
 /* v0.10.19 QA27-01: длинный счётчик переносится на вторую строку внутри плашки, без обрезки и без уменьшения шрифта */
 #tut.fade{opacity:0}#tut.off{opacity:0;visibility:hidden;transition:opacity .22s ease,visibility 0s .22s}
 #tut b{display:block;font-size:17px;font-weight:900;line-height:1.25;color:#33405a;white-space:normal;overflow-wrap:break-word}
+#tut b .ok{color:#3b8f5e}   /* v0.10.20: мягкий зелёный N/M, когда ресурса хватает */
 #tut.warn{background:#fff1f1;border-color:#ffb3bd}#tut.warn b{color:#d93c55}
 .cnt{display:inline-flex;align-items:center;gap:3px;margin-left:6px;color:#8a5a14;white-space:nowrap}.cnt svg{width:20px;height:20px}
 #tutLbl{position:absolute;left:0;top:0;padding:8px 14px;font-weight:900;font-size:16px;color:#33405a;white-space:nowrap;pointer-events:none;border:2px solid #ffd23c;transition:opacity .22s ease;will-change:transform;z-index:4}
@@ -240,6 +241,6 @@ body.isnight #tut.warn{background:#fff1f1}
 </div>
 <div id="rot">Поверни телефон вертикально</div>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/game.js?v=0.10.19"></script>
+<script type="module" src="./js/game.js?v=0.10.20"></script>
 </body>
 </html>
