@@ -146,10 +146,11 @@ body.isnight #tut.warn{background:#fff1f1}
 .chRow{display:flex;gap:6px}
 .big:disabled{background:#d5dbe6;box-shadow:0 5px 0 #bcc4d3;color:#fff}
 .ov h1.win{font-size:46px}
-#tut{position:absolute;left:calc(10px + var(--sl));top:calc(10px + var(--st) + 140px);transition:opacity .22s ease,visibility 0s;width:max-content;max-width:min(calc(100vw - 80px - var(--sl)),260px);padding:9px 16px;pointer-events:none;border:2px solid #dfe6f4;white-space:nowrap}
+#tut{position:absolute;left:calc(10px + var(--sl));top:calc(10px + var(--st) + 140px);transition:opacity .22s ease,visibility 0s;width:max-content;max-width:min(calc(100vw - 80px - var(--sl)),260px);padding:9px 16px;pointer-events:none;border:2px solid #dfe6f4;white-space:normal;overflow:visible}
 /* v0.10.5: строка цели — единственный слот текста (диспетчер MSG): 2–4 слова, смена — плавно через прозрачность */
+/* v0.10.19 QA27-01: длинный счётчик переносится на вторую строку внутри плашки, без обрезки и без уменьшения шрифта */
 #tut.fade{opacity:0}#tut.off{opacity:0;visibility:hidden;transition:opacity .22s ease,visibility 0s .22s}
-#tut b{display:block;font-size:17px;font-weight:900;line-height:1.2;color:#33405a;white-space:nowrap}
+#tut b{display:block;font-size:17px;font-weight:900;line-height:1.25;color:#33405a;white-space:normal;overflow-wrap:break-word}
 #tut.warn{background:#fff1f1;border-color:#ffb3bd}#tut.warn b{color:#d93c55}
 .cnt{display:inline-flex;align-items:center;gap:3px;margin-left:6px;color:#8a5a14;white-space:nowrap}.cnt svg{width:20px;height:20px}
 #tutLbl{position:absolute;left:0;top:0;padding:8px 14px;font-weight:900;font-size:16px;color:#33405a;white-space:nowrap;pointer-events:none;border:2px solid #ffd23c;transition:opacity .22s ease;will-change:transform;z-index:4}
@@ -158,7 +159,8 @@ body.isnight #tut.warn{background:#fff1f1}
 #tutLbl.dn::after{left:50%;top:100%;margin-left:-9px;border-top-color:#ffd23c;border-bottom:0;animation:bobY 1s ease-in-out infinite}
 #tutLbl.lf::after{left:100%;top:50%;margin-top:-9px;border-left-color:#ffd23c;border-right:0;animation:bobX 1s ease-in-out infinite}
 @keyframes bobY{50%{transform:translateY(5px)}}@keyframes bobX{50%{transform:translateX(5px)}}
-#eArrow{position:absolute;left:0;top:0;width:44px;height:44px;pointer-events:none;will-change:transform;filter:drop-shadow(0 2px 4px rgba(120,0,20,.4));opacity:.92;z-index:4}
+#eArrow{position:absolute;left:0;top:0;width:44px;height:44px;pointer-events:none;will-change:transform,opacity;filter:drop-shadow(0 2px 4px rgba(120,0,20,.4));opacity:0;visibility:hidden;transition:opacity .28s ease,visibility 0s linear .28s;z-index:4}
+#eArrow.on{opacity:.92;visibility:visible;transition:opacity .28s ease,visibility 0s}
 #eArrow svg{width:44px;height:44px;display:block;animation:arrowSoft 1.2s ease-in-out infinite}@keyframes arrowSoft{50%{opacity:.6}}
 #tArrow{position:absolute;left:0;top:0;width:44px;height:44px;pointer-events:none;will-change:transform;filter:drop-shadow(0 2px 4px rgba(80,50,0,.35));opacity:.95;z-index:4}
 #tArrow svg{width:44px;height:44px;display:block;animation:arrowSoft 1.2s ease-in-out infinite}
@@ -238,6 +240,6 @@ body.isnight #tut.warn{background:#fff1f1}
 </div>
 <div id="rot">Поверни телефон вертикально</div>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
-<script type="module" src="./js/game.js?v=0.10.18"></script>
+<script type="module" src="./js/game.js?v=0.10.19"></script>
 </body>
 </html>
